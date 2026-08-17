@@ -8,12 +8,12 @@ The companion `MethylOmniData` package contains coefficient tables and model res
 
 ### GitHub development repositories
 
-Replace `YOUR_GITHUB_ACCOUNT` with the account or organization that owns the repositories.
+The companion data repository is maintained at `hyu020/MethylOmniData`.
 
 ```r
 install.packages("remotes")
-remotes::install_github("YOUR_GITHUB_ACCOUNT/MethylOmniData")
-remotes::install_github("YOUR_GITHUB_ACCOUNT/MethylOmni")
+remotes::install_github("hyu020/MethylOmniData")
+remotes::install_github("hyu020/MethylOmni")
 ```
 
 ### Bioconductor (after acceptance)
