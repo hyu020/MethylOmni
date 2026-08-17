@@ -1,0 +1,43 @@
+\name{compute_clock}
+\alias{compute_clock}
+\alias{compute_clocks}
+\alias{epiMarker}
+\title{Compute One or Multiple DNA Methylation Clocks}
+\usage{
+compute_clock(betaM, clock, chronAge = NULL, sexVec = NULL, gestAge = NULL,
+  tissue = NULL, platform = NULL, missing_policy = c("strict", "dwr", "row_mean"),
+  reorder_covariates = FALSE, resource_dir = getOption("MethylOmni.resource_dir"),
+  return_eaa = TRUE, ...)
+
+compute_clocks(betaM, clockNames = "all", chronAge = NULL, sexVec = NULL,
+  gestAge = NULL, tissue = NULL, platform = NULL,
+  missing_policy = c("strict", "dwr", "row_mean"),
+  reorder_covariates = FALSE, resource_dir = getOption("MethylOmni.resource_dir"),
+  return_eaa = TRUE, ...)
+
+epiMarker(betaM, clockNames = "all", chronAge = NULL, sexVec = NULL,
+  minCoverage = 0.5, verbose = TRUE, ...)
+}
+\arguments{
+  \item{betaM}{Numeric beta-value matrix with CpG probes in rows and samples in columns.}
+  \item{clock}{One clock identifier returned by \code{clock_catalog()}.}
+  \item{clockNames}{Clock identifiers or \code{"all"}.}
+  \item{chronAge}{Numeric chronological age vector, preferably named by sample.}
+  \item{sexVec}{Character/factor vector containing \code{Male} or \code{Female}.}
+  \item{gestAge}{Numeric gestational-age vector in weeks.}
+  \item{tissue}{Observed tissue label used by Compatibility_Index.}
+  \item{platform}{Observed array platform.}
+  \item{missing_policy}{Strict failure, dynamic weight/reference rescue, or row-mean sensitivity mode.}
+  \item{reorder_covariates}{Whether named covariates may be reordered to sample columns.}
+  \item{resource_dir}{Optional directory containing coefficient CSV files.}
+  \item{return_eaa}{Whether eligible age-acceleration outputs are returned.}
+  \item{minCoverage}{Compatibility alias argument retained for OmniAge users.}
+  \item{verbose}{Whether the alias reports progress.}
+  \item{...}{Model-specific options reserved for future engines.}
+}
+\value{\code{compute_clock()} returns a list with score, QC, compatibility,
+provenance and optional EAA. \code{compute_clocks()} and \code{epiMarker()}
+return a \code{MethylOmniResult}.}
+\description{The public input convention matches OmniAgeR: CpG-by-sample beta
+matrix and sample-aligned chronological age and sex vectors.}
+
