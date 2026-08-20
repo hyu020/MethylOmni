@@ -196,7 +196,19 @@
     ),
     stringsAsFactors = FALSE
   )
-  rbind(base, complex, omni, omni_special, biolearn, miage, fitage, developmental)
+  registry <- rbind(base, complex, omni, omni_special, biolearn, miage, fitage, developmental)
+  official_equivalent <- c("AltumAge", "EpiTOC1", "EpiTOC2")
+  optional_not_executed <- c("GPAge10", "GPAge30", "GPAge71")
+  registry$validation_tier <- ifelse(
+    registry$clock_id %in% official_equivalent, "A",
+    ifelse(registry$clock_id %in% optional_not_executed, "D", "C")
+  )
+  registry$equivalence_state <- ifelse(
+    registry$clock_id %in% official_equivalent, "OFFICIAL_OUTPUT_EQUIVALENT",
+    ifelse(registry$clock_id %in% optional_not_executed,
+           "OPTIONAL_BACKEND_NOT_EXECUTED", "AUTHORITATIVE_OUTPUT_PENDING")
+  )
+  registry
 })
 
 #' List registered clocks
