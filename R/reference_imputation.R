@@ -20,7 +20,8 @@
 #' @param allow_above Logical; permit research-only imputation above the boundary.
 #' @param fill_sample_na Logical; also replace sporadic non-finite values when a
 #'   reference value exists.
-#' @return A list with `betaM`, clock-level `audit`, and `added_probes`.
+#' @return A list with `betaM`, clock-level `audit`, `added_probes`, and a
+#'   sample/probe-level `filled_values` audit table.
 #' @export
 reference_impute_beta <- function(betaM, reference, clockNames = "all",
                                   max_impute_fraction = 0.25,
@@ -70,12 +71,28 @@ reference_impute_beta <- function(betaM, reference, clockNames = "all",
                        dimnames = list(add, colnames(betaM)))
     betaM <- rbind(betaM, new_rows)
   }
-  if (isTRUE(fill_sample_na) && any(!is.finite(betaM))) {
-    idx <- which(!is.finite(betaM), arr.ind = TRUE)
+  filled_values <- data.frame(
+    sample_id = character(), probe = character(), reference_value = numeric(),
+    stringsAsFactors = FALSE
+  )
+  eligible_probes <- unique(unlist(required[allowed], use.names = FALSE))
+  if (isTRUE(fill_sample_na) && length(eligible_probes) && any(!is.finite(betaM))) {
+    target_rows <- rownames(betaM) %in% eligible_probes
+    idx <- which(!is.finite(betaM) & target_rows, arr.ind = TRUE)
     fill <- reference[rownames(betaM)[idx[, 1L]]]
     usable <- is.finite(fill)
-    if (any(usable)) betaM[idx[usable, , drop = FALSE]] <- fill[usable]
+    if (any(usable)) {
+      use_idx <- idx[usable, , drop = FALSE]
+      filled_values <- data.frame(
+        sample_id = colnames(betaM)[use_idx[, 2L]],
+        probe = rownames(betaM)[use_idx[, 1L]],
+        reference_value = unname(fill[usable]),
+        stringsAsFactors = FALSE
+      )
+      betaM[use_idx] <- fill[usable]
+    }
   }
-  structure(list(betaM = betaM, audit = audit, added_probes = add),
+  structure(list(betaM = betaM, audit = audit, added_probes = add,
+                 filled_values = filled_values),
             class = "methylomni_imputation_result")
 }

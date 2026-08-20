@@ -8,3 +8,8 @@
   \item{platform}{Optional platform label.}
 }
 \value{A one-row input-QC data frame.}
+\examples{
+beta <- matrix(c(0.2, 0.8), ncol = 1,
+               dimnames = list(c("cg00000029", "cg00000108"), "S1"))
+audit_input(beta, platform = "EPICv2")
+}

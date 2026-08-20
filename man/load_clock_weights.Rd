@@ -8,3 +8,8 @@
   \item{resource_dir}{Optional local coefficient directory.}
 }
 \value{A coefficient data frame.}
+\examples{
+if (requireNamespace("MethylOmniData", quietly = TRUE)) {
+  head(load_clock_weights("Horvath2013"))
+}
+}

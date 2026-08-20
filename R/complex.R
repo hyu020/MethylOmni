@@ -10,10 +10,27 @@
   stop("Complex model resource unavailable: ", name, call. = FALSE)
 }
 
+.methylomni_asset_cache <- new.env(parent = emptyenv())
+
+.cached_rds <- function(path) {
+  key <- paste0("rds::", normalizePath(path, winslash = "/", mustWork = TRUE))
+  if (!exists(key, envir = .methylomni_asset_cache, inherits = FALSE)) {
+    assign(key, readRDS(path), envir = .methylomni_asset_cache)
+  }
+  get(key, envir = .methylomni_asset_cache, inherits = FALSE)
+}
+
 .load_rdata_resource <- function(name) {
+  path <- .complex_resource_path(name)
+  key <- paste0("rdata::", normalizePath(path, winslash = "/", mustWork = TRUE))
+  if (exists(key, envir = .methylomni_asset_cache, inherits = FALSE)) {
+    return(get(key, envir = .methylomni_asset_cache, inherits = FALSE))
+  }
   env <- new.env(parent = emptyenv())
-  load(.complex_resource_path(name), envir = env)
-  as.list(env)
+  load(path, envir = env)
+  out <- as.list(env)
+  assign(key, out, envir = .methylomni_asset_cache)
+  out
 }
 
 .load_pc_models <- function() {
@@ -42,7 +59,7 @@
     return(rownames(.load_rdata_resource("mage_ref.RData")$EpiToc2_CpGs))
   }
   if (engine == "altumage") {
-    return(readRDS(.complex_resource_path("AltumAge_R_native.rds"))$cpg)
+    return(.cached_rds(.complex_resource_path("AltumAge_R_native.rds"))$cpg)
   }
   if (engine == "miage") {
     return(as.character(read.csv(.complex_resource_path("MiAge.csv"),
@@ -62,15 +79,17 @@
 }
 
 .complex_qc <- function(betaM, clock, required, min_coverage, hard_gate,
-                        missing_policy) {
+                        missing_policy, rescue_status = "QC_DWR_RESCUED",
+                        max_missing = 0.15) {
   present <- intersect(required, rownames(betaM))
   structural <- length(present) / length(required)
   observed <- if (length(present)) colSums(is.finite(betaM[present, , drop = FALSE])) else rep(0L, ncol(betaM))
   total_observed <- observed
   missing_rate <- 1 - total_observed / length(required)
   status <- ifelse(missing_rate == 0, "QC_STRICT_PASS", "QC_DROPOUT_FAIL")
-  rescue <- missing_policy != "strict" & missing_rate <= 0.15 & structural >= min_coverage
-  status[rescue & missing_rate > 0] <- "QC_REFERENCE_IMPUTED"
+  rescue <- missing_policy != "strict" & missing_rate <= max_missing &
+    structural >= min_coverage
+  status[rescue & missing_rate > 0] <- rescue_status
   if (hard_gate && structural < min_coverage) status[] <- "HARD_COVERAGE_FAIL"
   data.frame(
     sample_id = colnames(betaM), clock_id = clock,
@@ -78,6 +97,10 @@
     missing_rate = missing_rate, effective_weight_coverage = 1 - missing_rate,
     status = status, stringsAsFactors = FALSE
   )
+}
+
+.qc_allowed <- function(qc, extra = character()) {
+  qc$status %in% c("QC_STRICT_PASS", extra)
 }
 
 .reference_complete <- function(betaM, required, reference, qc) {
@@ -89,7 +112,7 @@
     miss <- !is.finite(out[i, ])
     if (any(miss)) out[i, miss] <- reference[[required[[i]]]]
   }
-  allowed <- qc$status %in% c("QC_STRICT_PASS", "QC_REFERENCE_IMPUTED")
+  allowed <- .qc_allowed(qc, "QC_REFERENCE_IMPUTED")
   out[, !allowed] <- NA_real_
   out
 }
@@ -98,7 +121,8 @@
   assets <- .load_rdata_resource("mage_ref.RData")
   model <- if (clock == "GrimAgeV1") assets$GrimAgeV1_model else assets$GrimAgeV2_model
   required <- unique(as.character(assets$GrimAge_CpG))
-  qc <- .complex_qc(betaM, clock, required, 0.80, FALSE, missing_policy)
+  qc <- .complex_qc(betaM, clock, required, 0.80, FALSE, missing_policy,
+                    rescue_status = "QC_REFERENCE_IMPUTED")
   value <- rep(NA_real_, ncol(betaM)); names(value) <- colnames(betaM)
   if (is.null(chronAge) || is.null(sexVec)) {
     qc$status <- "MISSING_AGE_OR_SEX"
@@ -124,7 +148,7 @@
   tr <- model$GrimAge.transform
   value <- (((raw - tr[[3]]) / tr[[4]]) * tr[[2]]) + tr[[1]]
   names(value) <- names(raw) <- rownames(pp)
-  value[!qc$status %in% c("QC_STRICT_PASS", "QC_REFERENCE_IMPUTED")] <- NA_real_
+  value[!.qc_allowed(qc, "QC_REFERENCE_IMPUTED")] <- NA_real_
   raw[!is.finite(value)] <- NA_real_
   list(value = value, raw = raw, qc = qc, auxiliary = pp)
 }
@@ -137,7 +161,8 @@
 .score_pc <- function(betaM, clock, chronAge, sexVec, missing_policy) {
   pcc <- .load_pc_models()
   required <- names(pcc$pcCpGs)
-  qc <- .complex_qc(betaM, clock, required, 0.80, FALSE, missing_policy)
+  qc <- .complex_qc(betaM, clock, required, 0.80, FALSE, missing_policy,
+                    rescue_status = "QC_REFERENCE_IMPUTED")
   filled <- .reference_complete(betaM, required, pcc$pcCpGs, qc)
   x <- t(filled)
   value <- rep(NA_real_, nrow(x)); names(value) <- rownames(x)
@@ -162,7 +187,7 @@
     }
   }
   names(value) <- rownames(x)
-  value[!qc$status %in% c("QC_STRICT_PASS", "QC_REFERENCE_IMPUTED")] <- NA_real_
+  value[!.qc_allowed(qc, "QC_REFERENCE_IMPUTED")] <- NA_real_
   list(value = value, raw = value, qc = qc, auxiliary = data.frame())
 }
 
@@ -176,11 +201,12 @@
 .score_dunedin_pace <- function(betaM, clock, missing_policy) {
   model <- .load_rdata_resource("mPOA_Models.RData")$mPOA_Models
   required <- unique(c(as.character(model$gold_standard_probes), as.character(model$model_probes)))
-  qc <- .complex_qc(betaM, clock, required, 0.80, TRUE, missing_policy)
+  qc <- .complex_qc(betaM, clock, required, 0.80, TRUE, missing_policy,
+                    rescue_status = "QC_REFERENCE_IMPUTED")
   ref <- setNames(as.numeric(model$gold_standard_means), as.character(model$gold_standard_probes))
   x <- .reference_complete(betaM, as.character(model$gold_standard_probes), ref, qc)
   value <- rep(NA_real_, ncol(betaM)); names(value) <- colnames(betaM)
-  allowed <- qc$status %in% c("QC_STRICT_PASS", "QC_REFERENCE_IMPUTED")
+  allowed <- .qc_allowed(qc, "QC_REFERENCE_IMPUTED")
   if (any(allowed)) {
     norm <- .normalize_to_target(x[, allowed, drop = FALSE], model$gold_standard_means)
     value[allowed] <- model$model_intercept + colSums(norm[model$model_probes, , drop = FALSE] * model$model_weights)
@@ -192,24 +218,29 @@
   assets <- .load_rdata_resource("mage_ref.RData")
   if (clock == "EpiTOC1") {
     required <- as.character(assets$EpiToc_CpGs)
-    qc <- .complex_qc(betaM, clock, required, 0.80, FALSE, missing_policy)
+    qc <- .complex_qc(betaM, clock, required, 0.80, FALSE, missing_policy,
+                      rescue_status = "QC_ZERO_FILLED")
     present <- intersect(required, rownames(betaM))
-    x <- betaM[present, , drop = FALSE]
+    x <- matrix(0, nrow = length(required), ncol = ncol(betaM),
+                dimnames = list(required, colnames(betaM)))
+    x[present, ] <- betaM[present, , drop = FALSE]
     # BioLearn/pandas treats per-sample NaN contributions as zero while keeping
     # the model's fixed denominator. Match that public reference behavior.
     x[!is.finite(x)] <- 0
-    value <- colMeans(x)
-    value[!qc$status %in% c("QC_STRICT_PASS", "QC_REFERENCE_IMPUTED")] <- NA_real_
+    value <- colSums(x) / length(required)
+    value[!.qc_allowed(qc, "QC_ZERO_FILLED")] <- NA_real_
     return(list(value = value, raw = value, qc = qc, auxiliary = data.frame()))
   }
   params <- assets$EpiToc2_CpGs
   required <- rownames(params)
-  qc <- .complex_qc(betaM, clock, required, 0.80, FALSE, missing_policy)
+  qc <- .complex_qc(betaM, clock, required, 0.80, FALSE, missing_policy,
+                    rescue_status = "QC_ZERO_FILLED")
   present <- intersect(required, rownames(betaM))
-  x <- betaM[present, , drop = FALSE]
+  x <- matrix(0, nrow = length(required), ncol = ncol(betaM),
+              dimnames = list(required, colnames(betaM)))
+  x[present, ] <- betaM[present, , drop = FALSE]
   # BioLearn's EpiTOC2 reference explicitly converts NaN beta values to zero.
   x[!is.finite(x)] <- 0
-  params <- params[present, , drop = FALSE]
   delta <- as.numeric(params[, 1]); beta0 <- as.numeric(params[, 2])
   tnsc <- colMeans(sweep(x, 1, beta0, "-") * (2 / (delta * (1 - beta0))))
   tnsc2 <- colMeans(x * (2 / delta))
@@ -219,7 +250,7 @@
     auxiliary$irS <- tnsc / chronAge
     auxiliary$irS2 <- tnsc2 / chronAge
   }
-  tnsc[!qc$status %in% c("QC_STRICT_PASS", "QC_REFERENCE_IMPUTED")] <- NA_real_
+  tnsc[!.qc_allowed(qc, "QC_ZERO_FILLED")] <- NA_real_
   list(value = tnsc, raw = tnsc, qc = qc, auxiliary = auxiliary)
 }
 
@@ -245,9 +276,10 @@
 }
 
 .score_altumage <- function(betaM, clock, missing_policy) {
-  asset <- readRDS(.complex_resource_path("AltumAge_R_native.rds"))
+  asset <- .cached_rds(.complex_resource_path("AltumAge_R_native.rds"))
   required <- asset$cpg
-  qc <- .complex_qc(betaM, clock, required, 0.85, TRUE, missing_policy)
+  qc <- .complex_qc(betaM, clock, required, 0.85, TRUE, missing_policy,
+                    rescue_status = "QC_ZERO_FILLED")
   x <- matrix(0, nrow = ncol(betaM), ncol = length(required),
               dimnames = list(colnames(betaM), required))
   present <- intersect(required, rownames(betaM))
@@ -268,15 +300,15 @@
   x <- .batch_norm_inference(x, "bn6", tns, asset$batchnorm_eps)
   value <- as.numeric(.linear_layer(x, "linear6", tns)[, 1])
   names(value) <- colnames(betaM)
-  value[!qc$status %in% c("QC_STRICT_PASS", "QC_REFERENCE_IMPUTED")] <- NA_real_
+  value[!.qc_allowed(qc, "QC_ZERO_FILLED")] <- NA_real_
   list(value = value, raw = value, qc = qc, auxiliary = data.frame())
 }
 
 .score_miage <- function(betaM, clock, missing_policy) {
   params <- read.csv(.complex_resource_path("MiAge.csv"), check.names = FALSE)
   required <- as.character(params$CpG)
-  qc <- .complex_qc(betaM, clock, required, 0.80, FALSE, missing_policy)
-  qc$status[qc$status == "QC_REFERENCE_IMPUTED"] <- "QC_DWR_RESCUED"
+  qc <- .complex_qc(betaM, clock, required, 0.80, FALSE, missing_policy,
+                    rescue_status = "QC_DWR_RESCUED")
   value <- setNames(rep(NA_real_, ncol(betaM)), colnames(betaM))
   allowed <- qc$status %in% c("QC_STRICT_PASS", "QC_DWR_RESCUED")
   for (j in which(allowed)) {

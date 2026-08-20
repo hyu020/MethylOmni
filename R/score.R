@@ -1,4 +1,12 @@
+.methylomni_weight_cache <- new.env(parent = emptyenv())
+
 .read_weight_table <- function(path) {
+  path <- normalizePath(path, winslash = "/", mustWork = TRUE)
+  info <- file.info(path)
+  key <- paste(path, info$size, as.numeric(info$mtime), sep = "|")
+  if (exists(key, envir = .methylomni_weight_cache, inherits = FALSE)) {
+    return(get(key, envir = .methylomni_weight_cache, inherits = FALSE))
+  }
   z <- utils::read.csv(path, stringsAsFactors = FALSE, check.names = FALSE)
   needed <- c("probe", "coefficient")
   if (!all(needed %in% names(z))) stop("Weight table requires probe and coefficient columns.", call. = FALSE)
@@ -7,12 +15,18 @@
   if (anyNA(z$probe) || any(!nzchar(z$probe)) || anyNA(z$coefficient)) {
     stop("Invalid probe or coefficient in weight table: ", path, call. = FALSE)
   }
+  assign(key, z, envir = .methylomni_weight_cache)
   z
 }
 
 #' Load clock weights
 #' @param clock Clock identifier.
 #' @param resource_dir Optional directory containing coefficient CSV files.
+#' @return A data frame with at least `probe` and `coefficient` columns.
+#' @examples
+#' if (requireNamespace("MethylOmniData", quietly = TRUE)) {
+#'   head(load_clock_weights("Horvath2013"))
+#' }
 #' @export
 load_clock_weights <- function(clock, resource_dir = getOption("MethylOmni.resource_dir")) {
   info <- clock_info(clock)
@@ -261,7 +275,30 @@ compute_clocks <- function(betaM, clockNames = "all", chronAge = NULL,
 #' @export
 epiMarker <- function(betaM, clockNames = "all", chronAge = NULL, sexVec = NULL,
                       minCoverage = 0.5, verbose = TRUE, ...) {
+  if (!is.numeric(minCoverage) || length(minCoverage) != 1L ||
+      !is.finite(minCoverage) || minCoverage < 0 || minCoverage > 1) {
+    stop("`minCoverage` must be a single number in [0,1].", call. = FALSE)
+  }
   ans <- compute_clocks(betaM, clockNames, chronAge, sexVec, ...)
+  requested <- setdiff(names(ans@scores), "sample_id")
+  coverage <- vapply(requested, function(id) {
+    z <- ans@qc$structural_coverage[ans@qc$clock_id == id]
+    if (!length(z) || all(!is.finite(z))) NA_real_ else min(z, na.rm = TRUE)
+  }, numeric(1))
+  keep <- requested[is.finite(coverage) & coverage >= minCoverage]
+  ans@scores <- ans@scores[, c("sample_id", keep), drop = FALSE]
+  ans@qc <- ans@qc[ans@qc$clock_id %in% keep, , drop = FALSE]
+  ans@compatibility <- ans@compatibility[
+    ans@compatibility$clock_id %in% keep, , drop = FALSE
+  ]
+  ans@provenance <- ans@provenance[
+    ans@provenance$clock_id %in% keep, , drop = FALSE
+  ]
+  if (nrow(ans@eaa) && "clock_id" %in% names(ans@eaa)) {
+    ans@eaa <- ans@eaa[ans@eaa$clock_id %in% keep, , drop = FALSE]
+  }
+  ans@status <- sprintf("completed_with_coverage_filter_%d_of_%d_retained",
+                        length(keep), length(requested))
   if (verbose) message("MethylOmni computed ", ncol(ans@scores) - 1L, " clock(s).")
   ans
 }

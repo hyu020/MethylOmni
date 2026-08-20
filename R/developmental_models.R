@@ -12,7 +12,8 @@
   qc <- .complex_qc(betaM, clock, required, 1, TRUE, missing_policy)
   value <- raw <- setNames(rep(NA_real_, ncol(betaM)), colnames(betaM))
   if (!requireNamespace("mgcv", quietly = TRUE)) {
-    qc$status[] <- "OPTIONAL_MGCV_BACKEND_UNAVAILABLE"
+    eligible <- qc$status == "QC_STRICT_PASS"
+    qc$status[eligible] <- "OPTIONAL_MGCV_BACKEND_UNAVAILABLE"
     return(list(value = value, raw = raw, qc = qc, auxiliary = data.frame()))
   }
   allowed <- qc$status == "QC_STRICT_PASS"
@@ -35,15 +36,17 @@
   clock <- info$clock_id[[1L]]
   required <- .gpage_sites(clock)
   qc <- .complex_qc(betaM, clock, required, info$min_coverage[[1L]],
-                    isTRUE(info$hard_coverage_gate[[1L]]), missing_policy)
+                    isTRUE(info$hard_coverage_gate[[1L]]), missing_policy,
+                    rescue_status = "QC_DROPOUT_FAIL", max_missing = 0)
   value <- raw <- setNames(rep(NA_real_, ncol(betaM)), colnames(betaM))
   has_backend <- requireNamespace("reticulate", quietly = TRUE) &&
     isTRUE(tryCatch(reticulate::py_module_available("GPy"), error = function(e) FALSE))
   if (!has_backend) {
-    qc$status[] <- "OPTIONAL_GPY_BACKEND_UNAVAILABLE"
+    eligible <- qc$status == "QC_STRICT_PASS"
+    qc$status[eligible] <- "OPTIONAL_GPY_BACKEND_UNAVAILABLE"
     return(list(value = value, raw = raw, qc = qc, auxiliary = data.frame()))
   }
-  allowed <- qc$status %in% c("QC_STRICT_PASS", "QC_REFERENCE_IMPUTED")
+  allowed <- qc$status == "QC_STRICT_PASS"
   if (!any(allowed)) {
     return(list(value = value, raw = raw, qc = qc, auxiliary = data.frame()))
   }

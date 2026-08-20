@@ -12,12 +12,19 @@
   gram <- crossprod(A)
   rhs <- crossprod(A, b)
   step <- 1 / max(sum(abs(gram)), 1e-8)
+  converged <- FALSE
+  iterations <- 0L
   for (i in seq_len(maxit)) {
+    iterations <- i
     next_x <- .simplex_project(x - step * as.numeric(gram %*% x - rhs))
-    if (max(abs(next_x - x)) < tol) { x <- next_x; break }
+    if (max(abs(next_x - x)) < tol) {
+      x <- next_x
+      converged <- TRUE
+      break
+    }
     x <- next_x
   }
-  x
+  list(proportions = x, converged = converged, iterations = iterations)
 }
 
 .auto_reference <- function(tissue) {
@@ -40,6 +47,14 @@ deconvolve_cells <- function(betaM, reference_id = "auto", tissue = NULL,
                              reference_matrix = NULL, min_coverage = 0.80,
                              maxit = 1000L) {
   betaM <- .validate_beta_matrix(betaM)
+  if (!is.numeric(min_coverage) || length(min_coverage) != 1L ||
+      !is.finite(min_coverage) || min_coverage < 0 || min_coverage > 1) {
+    stop("`min_coverage` must be a single number in [0,1].", call. = FALSE)
+  }
+  if (!is.numeric(maxit) || length(maxit) != 1L || !is.finite(maxit) || maxit < 1) {
+    stop("`maxit` must be a positive integer.", call. = FALSE)
+  }
+  maxit <- as.integer(maxit)
   if (identical(reference_id, "auto")) reference_id <- .auto_reference(tissue)
   if (is.null(reference_matrix)) {
     if (!requireNamespace("MethylOmniData", quietly = TRUE)) {
@@ -60,19 +75,44 @@ deconvolve_cells <- function(betaM, reference_id = "auto", tissue = NULL,
   prop <- matrix(NA_real_, nrow = ncol(betaM), ncol = ncol(A),
                  dimnames = list(colnames(betaM), colnames(A)))
   rmse <- rep(NA_real_, ncol(betaM))
+  usable <- integer(ncol(betaM))
+  sample_coverage <- numeric(ncol(betaM))
+  converged <- rep(FALSE, ncol(betaM))
+  iterations <- integer(ncol(betaM))
   for (j in seq_len(ncol(betaM))) {
     b <- betaM[common, j]
     ok <- is.finite(b) & apply(A, 1, function(z) all(is.finite(z)))
+    usable[j] <- sum(ok)
+    sample_coverage[j] <- usable[j] / nrow(ref)
     if (sum(ok) < ncol(A) + 2L) next
-    prop[j, ] <- .nnls_simplex(A[ok, , drop = FALSE], b[ok], maxit = maxit)
+    fit <- .nnls_simplex(A[ok, , drop = FALSE], b[ok], maxit = maxit)
+    prop[j, ] <- fit$proportions
+    converged[j] <- fit$converged
+    iterations[j] <- fit$iterations
     rmse[j] <- sqrt(mean((b[ok] - A[ok, , drop = FALSE] %*% prop[j, ])^2))
   }
-  level <- if (coverage < min_coverage) "ALERT" else "PASS"
+  status <- rep("PASS", ncol(betaM))
+  status[coverage < min_coverage] <- "ALERT_LOW_REFERENCE_COVERAGE"
+  status[usable < ncol(A) + 2L] <- "ALERT_TOO_FEW_FINITE_PROBES"
+  status[sample_coverage < min_coverage & usable >= ncol(A) + 2L] <-
+    "ALERT_LOW_SAMPLE_COVERAGE"
+  status[!converged & usable >= ncol(A) + 2L &
+           sample_coverage >= min_coverage & coverage >= min_coverage] <-
+    "WARNING_SOLVER_MAXIT"
+  status[!is.finite(rmse) & status == "PASS"] <- "ALERT_NONFINITE_RESULT"
+  level <- ifelse(status == "PASS", "PASS",
+                  ifelse(grepl("^WARNING", status), "WARNING", "ALERT"))
   structure(list(
     proportions = prop,
     qc = data.frame(sample_id = colnames(betaM), reference_id = reference_id,
-                    probe_coverage = coverage, reconstruction_rmse = rmse,
-                    traffic_light = level, stringsAsFactors = FALSE),
+                    probe_coverage = coverage,
+                    usable_probe_count = usable,
+                    sample_probe_coverage = sample_coverage,
+                    reconstruction_rmse = rmse,
+                    solver_converged = converged,
+                    solver_iterations = iterations,
+                    status = status, traffic_light = level,
+                    stringsAsFactors = FALSE),
     reference_id = reference_id,
     method = "projected_nonnegative_least_squares_sum_to_one",
     coverage = coverage

@@ -89,12 +89,18 @@
 audit_input <- function(betaM, platform = NULL) {
   betaM <- .validate_beta_matrix(betaM)
   finite <- is.finite(betaM)
+  finite_fraction <- mean(finite)
+  status <- if (!any(finite)) "ALERT_NO_FINITE_BETA" else
+    if (finite_fraction < 0.80) "WARNING_HIGH_MISSINGNESS" else
+      if (finite_fraction < 1) "WARNING_MISSING_BETA" else "PASS"
   data.frame(
     n_probes = nrow(betaM), n_samples = ncol(betaM),
     missing_fraction = mean(!finite),
+    finite_fraction = finite_fraction,
     beta_min = if (any(finite)) min(betaM[finite]) else NA_real_,
     beta_max = if (any(finite)) max(betaM[finite]) else NA_real_,
     platform = if (is.null(platform)) NA_character_ else as.character(platform)[1L],
-    orientation = "CpG_by_sample", pass = TRUE, stringsAsFactors = FALSE
+    orientation = "CpG_by_sample", status = status,
+    pass = any(finite), stringsAsFactors = FALSE
   )
 }

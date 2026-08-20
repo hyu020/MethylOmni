@@ -1,17 +1,26 @@
 Package: MethylOmni
 Type: Package
 Title: Unified and Context-Aware DNA Methylation Clock Computation
-Version: 0.2.1.9000
-Authors@R: person("MethylOmni", "Development Team", role = c("aut", "cre"), email = "methylomni@example.org")
+Version: 0.2.2.9000
+Authors@R: person("Huichuan", "Yu", role = c("aut", "cre"),
+    email = "yuhch5@mail.sysu.edu.cn",
+    comment = c(ORCID = "0000-0001-8357-1615",
+    affiliation = "The Sixth Affiliated Hospital, Sun Yat-sen University"))
 Description: Computes DNA methylation clocks through a consistent CpG-by-sample
     interface, reports probe coverage and model provenance, evaluates tissue,
     age, and platform compatibility, and derives epigenetic age acceleration
     measures. Core computation is implemented in R; optional cross-language
     adapters never block core installation or use.
 License: MIT + file LICENSE
+URL: https://github.com/hyu020/MethylOmni
+BugReports: https://github.com/hyu020/MethylOmni/issues
 Encoding: UTF-8
 Depends: R (>= 4.2.0)
 Imports: methods, stats, utils
-Suggests: testthat (>= 3.0.0), MethylOmniData, mgcv, reticulate
+Suggests: testthat (>= 3.0.0), MethylOmniData, mgcv, reticulate,
+    knitr, rmarkdown, BiocStyle
+VignetteBuilder: knitr
+biocViews: Software, DNAMethylation, Epigenetics, MethylationArray,
+    Regression, BiomedicalInformatics
 Config/testthat/edition: 3
 RoxygenNote: 7.3.2

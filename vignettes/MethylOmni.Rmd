@@ -1,0 +1,142 @@
+---
+title: "MethylOmni User Guide"
+author: "Huichuan Yu"
+package: MethylOmni
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{MethylOmni User Guide}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+# Input contract
+
+MethylOmni uses the conventional methylation-array layout: `betaM` is a
+numeric CpG-by-sample matrix, row names are unique probe identifiers, column
+names are unique sample identifiers, and finite beta values lie in `[0, 1]`.
+Do not transpose the matrix and do not supply M-values. Age and sex covariates
+have one value per sample. Named covariates may be reordered explicitly with
+`reorder_covariates = TRUE`; otherwise their order must already match the
+matrix columns.
+
+```{r input-example, eval=FALSE}
+library(MethylOmni)
+betaM <- readRDS("beta_matrix.rds")
+chronAge <- setNames(c(42, 57), colnames(betaM)) # years
+sexVec <- setNames(c("Female", "Male"), colnames(betaM))
+audit_input(betaM, platform = "EPICv2")
+```
+
+# Discover clocks and backends
+
+`clock_catalog()` lists the registered models, `clock_info()` describes one
+model, and `backend_status()` reports optional engines. Core clocks are native
+R implementations; unavailable optional Python backends do not block them.
+
+```{r discovery, eval=FALSE}
+clock_catalog()
+clock_info("Horvath2013")
+backend_status()
+```
+
+# Compute clocks
+
+`compute_clock()` returns a list for one model. `compute_clocks()` returns a
+`MethylOmniResult` for a selection or the complete catalog. `epiMarker()` is
+an OmniAge-compatible alias and removes clock columns below `minCoverage`.
+
+```{r scores, eval=FALSE}
+one <- compute_clock(
+  betaM, "Horvath2013", chronAge = chronAge,
+  tissue = "whole blood", platform = "EPICv2"
+)
+
+all <- compute_clocks(
+  betaM, clockNames = "all", chronAge = chronAge, sexVec = sexVec,
+  tissue = "whole blood", platform = "EPICv2",
+  missing_policy = "strict"
+)
+all@scores
+all@qc
+all@compatibility
+
+kept <- epiMarker(betaM, clockNames = "all", minCoverage = 0.85)
+```
+
+`coverage_report()` reports required-probe availability before scoring;
+`load_clock_weights()` exposes linear-model coefficients. The default strict
+policy is the primary analysis. DWR and reference imputation are explicitly
+labelled rescue analyses and should not be presented as directly measured.
+
+# Compatibility safety layer
+
+`compatibility_index()` combines probe coverage with registered tissue,
+platform, and training-age constraints. Every clock result carries a
+`Compatibility_Index` and traffic light. An `ALERT` should not be interpreted
+as biologically valid merely because a numeric score is finite.
+
+```{r compatibility, eval=FALSE}
+compatibility_index(
+  "Horvath2013", tissue = "placenta", platform = "EPICv2",
+  chronAge = chronAge, coverage = 0.99
+)
+```
+
+# EAA and GAA
+
+`compute_eaa()` accepts named vectors aligned to samples. DeltaAge and
+ResidualEAA need chronological age. IEAA additionally needs a sample-by-cell
+matrix. EEAA requires `extrinsicAge`, because the external age index depends
+on a chosen published cell-weighting definition. Missing prerequisites are
+returned with an explicit status rather than silently approximated.
+
+```{r eaa, eval=FALSE}
+compute_eaa(one$score, chronAge,
+            method = c("DeltaAge", "ResidualEAA"))
+
+cellCounts <- deconvolve_cells(
+  betaM, reference_id = "adult_blood_epidish"
+)
+compute_eaa(one$score, chronAge, cellCounts = cellCounts$proportions,
+            method = "IEAA")
+
+compute_gaa(clockAge = c(S1 = 38.2, S2 = 39.1),
+            gestAge = c(S1 = 38, S2 = 40))
+```
+
+# Cell deconvolution
+
+`deconvolve_cells()` uses bundled adult blood, cord blood, or placenta
+references, or a user-supplied CpG-by-cell-type matrix. Inspect its coverage,
+solver convergence, status, and traffic light before using proportions in EAA
+or downstream models.
+
+# Reference rescue
+
+`reference_impute_beta()` only fills probes required by selected clocks and
+returns clock-level and sample/probe-level audit trails. Retain both with any
+rescued result.
+
+```{r rescue, eval=FALSE}
+reference <- readRDS("validated_probe_reference_means.rds")
+rescued <- reference_impute_beta(
+  betaM, reference, clockNames = "Horvath2013",
+  max_impute_fraction = 0.15
+)
+rescued$audit
+rescued$filled_values
+```
+
+# Function index
+
+The exported interface comprises `audit_input()`, `clock_catalog()`,
+`clock_info()`, `backend_status()`, `load_clock_weights()`,
+`coverage_report()`, `compatibility_index()`, `compute_clock()`,
+`compute_clocks()`, `epiMarker()`, `compute_eaa()`, `compute_gaa()`,
+`deconvolve_cells()`, and `reference_impute_beta()`. Use `help(package =
+"MethylOmni")` and each function's help page for the complete argument and
+return-value contract.

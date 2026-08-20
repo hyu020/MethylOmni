@@ -31,7 +31,9 @@ epiMarker(betaM, clockNames = "all", chronAge = NULL, sexVec = NULL,
   \item{reorder_covariates}{Whether named covariates may be reordered to sample columns.}
   \item{resource_dir}{Optional directory containing coefficient CSV files.}
   \item{return_eaa}{Whether eligible age-acceleration outputs are returned.}
-  \item{minCoverage}{Compatibility alias argument retained for OmniAge users.}
+  \item{minCoverage}{Minimum required-probe coverage. Clocks below this
+  threshold are removed consistently from scores, QC, compatibility,
+  provenance, and EAA outputs.}
   \item{verbose}{Whether the alias reports progress.}
   \item{...}{Model-specific options reserved for future engines.}
 }
@@ -40,4 +42,14 @@ provenance and optional EAA. \code{compute_clocks()} and \code{epiMarker()}
 return a \code{MethylOmniResult}.}
 \description{The public input convention matches OmniAgeR: CpG-by-sample beta
 matrix and sample-aligned chronological age and sex vectors.}
-
+\examples{
+if (requireNamespace("MethylOmniData", quietly = TRUE)) {
+  w <- load_clock_weights("Horvath2013")
+  probes <- setdiff(w$probe, "(Intercept)")
+  beta <- matrix(0.5, nrow = length(probes), ncol = 2,
+                 dimnames = list(probes, c("S1", "S2")))
+  age <- c(S1 = 40, S2 = 55)
+  result <- compute_clock(beta, "Horvath2013", chronAge = age)
+  result$qc
+}
+}

@@ -10,7 +10,7 @@
   stop("OmniAge-derived model resource unavailable: ", name, call. = FALSE)
 }
 
-.load_omniage_resource <- function(name) readRDS(.omniage_resource_path(name))
+.load_omniage_resource <- function(name) .cached_rds(.omniage_resource_path(name))
 
 .omniage_required_probes <- function(info) {
   engine <- info$engine[[1L]]
@@ -31,16 +31,22 @@
       sub("_2$", "", rownames(asset$Bernabeu_cAge_coef_log))
     )))
   }
-  if (engine == "dnam_fitage") return(as.character(asset$AllCpGs))
+  if (engine == "dnam_fitage") {
+    grim_required <- unique(as.character(
+      .load_rdata_resource("mage_ref.RData")$GrimAge_CpG
+    ))
+    return(unique(c(as.character(asset$AllCpGs), grim_required)))
+  }
   stop("Unknown OmniAge-derived engine: ", engine, call. = FALSE)
 }
 
 .simple_site_score <- function(betaM, info, required, fun, missing_policy) {
   qc <- .complex_qc(betaM, info$clock_id, required, info$min_coverage,
-                    info$hard_coverage_gate, missing_policy)
+                    info$hard_coverage_gate, missing_policy,
+                    rescue_status = "QC_PRESENT_ONLY")
   present <- intersect(required, rownames(betaM))
   value <- rep(NA_real_, ncol(betaM)); names(value) <- colnames(betaM)
-  allowed <- qc$status %in% c("QC_STRICT_PASS", "QC_REFERENCE_IMPUTED")
+  allowed <- .qc_allowed(qc, "QC_PRESENT_ONLY")
   if (length(present) && any(allowed)) {
     value[allowed] <- fun(betaM[present, allowed, drop = FALSE])
   }
@@ -51,7 +57,8 @@
   params <- .load_omniage_resource(info$resource_file[[1L]])
   required <- rownames(params)
   qc <- .complex_qc(betaM, info$clock_id, required, info$min_coverage,
-                    info$hard_coverage_gate, missing_policy)
+                    info$hard_coverage_gate, missing_policy,
+                    rescue_status = "QC_PRESENT_ONLY")
   present <- intersect(required, rownames(betaM))
   x <- betaM[present, , drop = FALSE]
   p <- params[present, , drop = FALSE]
@@ -64,8 +71,9 @@
     aux$irS <- tnsc / chronAge
     aux$irS2 <- tnsc2 / chronAge
   }
-  allowed <- qc$status %in% c("QC_STRICT_PASS", "QC_REFERENCE_IMPUTED")
+  allowed <- .qc_allowed(qc, "QC_PRESENT_ONLY")
   tnsc[!allowed] <- NA_real_
+  aux[!allowed, setdiff(names(aux), "sample_id")] <- NA_real_
   list(value = tnsc, raw = tnsc, qc = qc, auxiliary = aux)
 }
 
@@ -74,7 +82,8 @@
   coef <- asset$CorticalClock_coef
   required <- as.character(coef[-1L, 1L])
   qc <- .complex_qc(betaM, info$clock_id, required, info$min_coverage,
-                    info$hard_coverage_gate, missing_policy)
+                    info$hard_coverage_gate, missing_policy,
+                    rescue_status = "QC_REFERENCE_IMPUTED")
   ref <- as.numeric(asset$CorticalClock_ref); names(ref) <- names(asset$CorticalClock_ref)
   x <- .reference_complete(betaM, required, ref, qc)
   w <- as.numeric(coef[-1L, 2L]); names(w) <- required
@@ -87,7 +96,8 @@
   asset <- .load_omniage_resource(info$resource_file[[1L]])
   required <- .omniage_required_probes(info)
   qc <- .complex_qc(betaM, info$clock_id, required, info$min_coverage,
-                    info$hard_coverage_gate, missing_policy)
+                    info$hard_coverage_gate, missing_policy,
+                    rescue_status = "QC_REFERENCE_IMPUTED")
   ref <- setNames(as.numeric(asset$Bernabeu_cAge_means$mean),
                   rownames(asset$Bernabeu_cAge_means))
   x <- .reference_complete(betaM, required, ref, qc)
@@ -122,24 +132,26 @@
 }
 
 .score_dnam_fitage <- function(betaM, info, chronAge, sexVec, missing_policy) {
+  asset <- .load_omniage_resource(info$resource_file[[1L]])
+  fit_required <- as.character(asset$AllCpGs)
   required <- .omniage_required_probes(info)
   qc <- .complex_qc(betaM, info$clock_id, required, info$min_coverage,
-                    info$hard_coverage_gate, missing_policy)
+                    info$hard_coverage_gate, missing_policy,
+                    rescue_status = "QC_REFERENCE_IMPUTED")
   empty <- setNames(rep(NA_real_, ncol(betaM)), colnames(betaM))
   if (is.null(chronAge) || is.null(sexVec)) {
     qc$status[] <- "MISSING_AGE_OR_SEX"
     return(list(value = empty, raw = empty, qc = qc, auxiliary = data.frame()))
   }
-  asset <- .load_omniage_resource(info$resource_file[[1L]])
   female <- sexVec == "Female"
-  x <- matrix(NA_real_, nrow = ncol(betaM), ncol = length(required),
-              dimnames = list(colnames(betaM), required))
-  present <- intersect(required, rownames(betaM))
+  x <- matrix(NA_real_, nrow = ncol(betaM), ncol = length(fit_required),
+              dimnames = list(colnames(betaM), fit_required))
+  present <- intersect(fit_required, rownames(betaM))
   x[, present] <- t(betaM[present, , drop = FALSE])
-  for (j in seq_along(required)) {
+  for (j in seq_along(fit_required)) {
     miss <- !is.finite(x[, j])
-    if (any(miss & female)) x[miss & female, j] <- asset$Female_Medians_All[[required[[j]]]][1]
-    if (any(miss & !female)) x[miss & !female, j] <- asset$Male_Medians_All[[required[[j]]]][1]
+    if (any(miss & female)) x[miss & female, j] <- asset$Female_Medians_All[[fit_required[[j]]]][1]
+    if (any(miss & !female)) x[miss & !female, j] <- asset$Male_Medians_All[[fit_required[[j]]]][1]
   }
   df <- data.frame(SampleID = colnames(betaM), Female = as.numeric(female),
                    Age = as.numeric(chronAge), x, check.names = FALSE)
@@ -168,7 +180,9 @@
   grim <- .score_grim(betaM, "GrimAgeV1", chronAge, sexVec, missing_policy)
   aux$DNAmGrimAge <- grim$value
   value <- empty
-  fi <- which(female & is.finite(aux$DNAmGrimAge))
+  allowed <- .qc_allowed(qc, "QC_REFERENCE_IMPUTED") &
+    .qc_allowed(grim$qc, "QC_REFERENCE_IMPUTED")
+  fi <- which(female & allowed & is.finite(aux$DNAmGrimAge))
   if (length(fi)) {
     d <- aux[fi, ]
     value[fi] <- 0.1044232 * ((d$DNAmVO2max - 46.825091) / -0.13620215) +
@@ -176,7 +190,7 @@
       0.2278776 * ((d$DNAmGait_noAge - 2.508547) / -0.01245682) +
       0.4934908 * ((d$DNAmGrimAge - 7.978487) / 0.80928530)
   }
-  mi <- which(!female & is.finite(aux$DNAmGrimAge))
+  mi <- which(!female & allowed & is.finite(aux$DNAmGrimAge))
   if (length(mi)) {
     d <- aux[mi, ]
     value[mi] <- 0.1390346 * ((d$DNAmVO2max - 49.836389) / -0.141862925) +
@@ -184,8 +198,9 @@
       0.1593873 * ((d$DNAmGait_noAge - 2.349080) / -0.009380061) +
       0.5228411 * ((d$DNAmGrimAge - 9.549733) / 0.835120557)
   }
-  qc$status[!is.finite(value)] <- ifelse(grepl("FAIL", grim$qc$status[!is.finite(value)]),
-                                          "DEPENDENCY_GRIMAGE_FAIL", qc$status[!is.finite(value)])
+  dependency_fail <- !.qc_allowed(grim$qc, "QC_REFERENCE_IMPUTED") |
+    !is.finite(grim$value)
+  qc$status[dependency_fail] <- "DEPENDENCY_GRIMAGE_FAIL"
   aux$DNAmFitAge <- unname(value)
   list(value = value, raw = value, qc = qc, auxiliary = aux)
 }
