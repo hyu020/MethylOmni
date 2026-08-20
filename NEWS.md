@@ -6,3 +6,17 @@
 - Enforced `epiMarker()` coverage filtering and restricted reference imputation
   to clock-required probes.
 - Added resource caching, regression tests, provenance notices, and a vignette.
+# MethylOmni 0.3.0.9000
+
+- Compatibility output is now one row per sample and clock, with controlled
+  tissue/platform vocabularies, explicit EPIC v1/v2 distinction, per-sample age
+  range checks, coverage/EWC, QC, rescue, provenance and warning codes.
+- The current Compatibility Index is explicitly labelled rule-based and
+  uncalibrated until the independent M6 benchmark is complete.
+- Reference imputation records a frozen-reference identity and rejects any
+  declared reference/target sample-ID overlap.
+- EAA and GAA outputs now include sample-level computability states; IEAA and
+  EEAA are never implied when their required cell-count or extrinsic-age inputs
+  are absent.
+- Partial missing age or sex context is preserved as unknown and only blocks
+  samples whose selected clock requires that covariate.

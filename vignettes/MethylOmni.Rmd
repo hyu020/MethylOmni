@@ -74,16 +74,20 @@ labelled rescue analyses and should not be presented as directly measured.
 
 # Compatibility safety layer
 
-`compatibility_index()` combines probe coverage with registered tissue,
-platform, and training-age constraints. Every clock result carries a
-`Compatibility_Index` and traffic light. An `ALERT` should not be interpreted
-as biologically valid merely because a numeric score is finite.
+`compatibility_index()` combines per-sample probe coverage with registered
+tissue, platform, and training-age constraints. Every result contains one row
+per sample-clock pair. An `ALERT` should not be interpreted as biologically
+valid merely because a numeric score is finite. The v0.3.0 rule score is
+explicitly uncalibrated and is not a probability.
 
 ```{r compatibility, eval=FALSE}
 compatibility_index(
-  "Horvath2013", tissue = "placenta", platform = "EPICv2",
-  chronAge = chronAge, coverage = 0.99
+  "Horvath2013", sample_ids = colnames(betaM),
+  tissue = "placenta", platform = "EPICv2",
+  chronAge = chronAge, coverage = 0.99,
+  sample_coverage = 0.99, effective_weight_coverage = 0.99
 )
+compatibility_vocabularies()
 ```
 
 # EAA and GAA
@@ -125,7 +129,10 @@ rescued result.
 reference <- readRDS("validated_probe_reference_means.rds")
 rescued <- reference_impute_beta(
   betaM, reference, clockNames = "Horvath2013",
-  max_impute_fraction = 0.15
+  max_impute_fraction = 0.15,
+  reference_id = "external_reference_v1",
+  reference_sample_ids = reference_sample_ids,
+  reference_frozen_at = "2026-08-21"
 )
 rescued$audit
 rescued$filled_values
@@ -135,7 +142,7 @@ rescued$filled_values
 
 The exported interface comprises `audit_input()`, `clock_catalog()`,
 `clock_info()`, `backend_status()`, `load_clock_weights()`,
-`coverage_report()`, `compatibility_index()`, `compute_clock()`,
+`coverage_report()`, `compatibility_index()`, `compatibility_vocabularies()`, `compute_clock()`,
 `compute_clocks()`, `epiMarker()`, `compute_eaa()`, `compute_gaa()`,
 `deconvolve_cells()`, and `reference_impute_beta()`. Use `help(package =
 "MethylOmni")` and each function's help page for the complete argument and

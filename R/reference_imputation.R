@@ -20,13 +20,43 @@
 #' @param allow_above Logical; permit research-only imputation above the boundary.
 #' @param fill_sample_na Logical; also replace sporadic non-finite values when a
 #'   reference value exists.
+#' @param reference_id Stable identifier for the frozen reference source.
+#' @param reference_sample_ids Optional sample identifiers used to construct the
+#'   reference means. Any overlap with target samples is rejected.
+#' @param reference_frozen_at Optional date or version at which the reference
+#'   was frozen.
 #' @return A list with `betaM`, clock-level `audit`, `added_probes`, and a
 #'   sample/probe-level `filled_values` audit table.
 #' @export
 reference_impute_beta <- function(betaM, reference, clockNames = "all",
                                   max_impute_fraction = 0.25,
-                                  allow_above = FALSE, fill_sample_na = TRUE) {
+                                  allow_above = FALSE, fill_sample_na = TRUE,
+                                  reference_id = "user_supplied_reference",
+                                  reference_sample_ids = NULL,
+                                  reference_frozen_at = NA_character_) {
   betaM <- .validate_beta_matrix(betaM)
+  reference_id <- as.character(reference_id)[1L]
+  if (is.na(reference_id) || !nzchar(reference_id)) {
+    stop("`reference_id` must be a stable non-empty identifier.", call. = FALSE)
+  }
+  target_sample_ids <- colnames(betaM)
+  if (!is.null(reference_sample_ids)) {
+    reference_sample_ids <- unique(as.character(reference_sample_ids))
+    if (anyNA(reference_sample_ids) || any(!nzchar(reference_sample_ids))) {
+      stop("`reference_sample_ids` must be non-missing and non-empty.", call. = FALSE)
+    }
+    overlap <- intersect(target_sample_ids, reference_sample_ids)
+    if (length(overlap)) {
+      stop("Reference-target sample overlap detected: ",
+           paste(overlap, collapse = ", "),
+           ". Use an external frozen reference or leave-one-pair-out construction.",
+           call. = FALSE)
+    }
+    independence <- "VERIFIED_NO_SAMPLE_ID_OVERLAP"
+  } else {
+    overlap <- character()
+    independence <- "UNVERIFIED_REFERENCE_SAMPLE_IDS_NOT_PROVIDED"
+  }
   if (is.data.frame(reference)) {
     if (ncol(reference) < 2L) stop("reference data frame needs CpG and mean columns.", call. = FALSE)
     reference <- setNames(as.numeric(reference[[2L]]), as.character(reference[[1L]]))
@@ -52,7 +82,12 @@ reference_impute_beta <- function(betaM, reference, clockNames = "all",
     within <- fraction <= max_impute_fraction
     eligible <- complete_reference && (within || isTRUE(allow_above))
     data.frame(
-      clock_id = id, required_probe_count = length(req),
+      clock_id = id, reference_id = reference_id,
+      reference_frozen_at = as.character(reference_frozen_at)[1L],
+      target_sample_count = length(target_sample_ids),
+      reference_sample_count = if (is.null(reference_sample_ids)) NA_integer_ else length(reference_sample_ids),
+      overlap_count = length(overlap), reference_independence = independence,
+      required_probe_count = length(req),
       structurally_missing_count = length(missing), missing_fraction = fraction,
       reference_available_count = length(available), complete_reference = complete_reference,
       threshold = max_impute_fraction, above_threshold = !within,
@@ -93,6 +128,14 @@ reference_impute_beta <- function(betaM, reference, clockNames = "all",
     }
   }
   structure(list(betaM = betaM, audit = audit, added_probes = add,
-                 filled_values = filled_values),
+                 filled_values = filled_values,
+                 reference_provenance = data.frame(
+                   reference_id = reference_id,
+                   reference_frozen_at = as.character(reference_frozen_at)[1L],
+                   target_sample_count = length(target_sample_ids),
+                   reference_sample_count = if (is.null(reference_sample_ids)) NA_integer_ else length(reference_sample_ids),
+                   overlap_count = length(overlap),
+                   reference_independence = independence,
+                   stringsAsFactors = FALSE)),
             class = "methylomni_imputation_result")
 }

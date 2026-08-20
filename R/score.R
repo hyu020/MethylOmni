@@ -71,6 +71,28 @@ load_clock_weights <- function(clock, resource_dir = getOption("MethylOmni.resou
   )
 }
 
+.clock_resource_metadata <- function(clock, info) {
+  out <- list(resource_id = NA_character_, resource_hash = NA_character_)
+  if (!requireNamespace("MethylOmniData", quietly = TRUE)) return(out)
+  manifest <- MethylOmniData::methylomni_data_manifest()
+  if (!nrow(manifest) || !all(c("clock_ids", "resource_id", "sha256") %in% names(manifest))) return(out)
+  ids <- strsplit(as.character(manifest$clock_ids), "|", fixed = TRUE)
+  hit <- which(vapply(ids, function(x) clock %in% x, logical(1)))
+  if (!length(hit)) return(out)
+  if (length(hit) > 1L && "file" %in% names(manifest)) {
+    exact <- hit[as.character(manifest$file[hit]) == as.character(info$resource_file[[1L]])]
+    if (length(exact)) hit <- exact
+  }
+  hit <- hit[[1L]]
+  list(resource_id = as.character(manifest$resource_id[[hit]]),
+       resource_hash = as.character(manifest$sha256[[hit]]))
+}
+
+.methylomni_version <- function() {
+  tryCatch(as.character(utils::packageVersion("MethylOmni")),
+           error = function(e) "development")
+}
+
 #' Report required-probe coverage
 #' @param betaM CpG-by-sample beta matrix.
 #' @param clock Clock identifier.
@@ -128,6 +150,7 @@ coverage_report <- function(betaM, clock, weights = NULL) {
     sdv <- apply(all_x, 2, stats::sd, na.rm = TRUE)
     x <- sweep(sweep(x, 2, mu, "-"), 2, sdv, "/")
   }
+  originally_finite <- is.finite(x)
   if (missing_policy == "row_mean") {
     for (i in seq_len(nrow(x))) {
       miss <- !is.finite(x[i, ])
@@ -139,10 +162,11 @@ coverage_report <- function(betaM, clock, weights = NULL) {
   }
   abs_total <- sum(abs(w))
   for (j in seq_len(n)) {
+    original_ok <- originally_finite[, j]
     ok <- is.finite(x[, j])
-    observed_n[j] <- sum(ok)
+    observed_n[j] <- sum(original_ok)
     missing_rate[j] <- 1 - observed_n[j] / length(w)
-    ewc[j] <- if (abs_total > 0) sum(abs(wp[ok])) / abs_total else observed_n[j] / length(w)
+    ewc[j] <- if (abs_total > 0) sum(abs(wp[original_ok])) / abs_total else observed_n[j] / length(w)
     hard_fail <- isTRUE(info$hard_coverage_gate) && structural_coverage < info$min_coverage
     if (hard_fail) {
       status[j] <- "HARD_COVERAGE_FAIL"
@@ -189,26 +213,71 @@ compute_clock <- function(betaM, clock, chronAge = NULL, sexVec = NULL, gestAge 
   call <- match.call()
   betaM <- .validate_beta_matrix(betaM)
   samples <- colnames(betaM)
-  if (!is.null(chronAge)) chronAge <- .validate_age(chronAge, samples, "chronAge", reorder_covariates)
-  if (!is.null(sexVec)) sexVec <- .validate_sex(sexVec, samples, reorder_covariates)
-  if (!is.null(gestAge)) gestAge <- .validate_age(gestAge, samples, "gestAge", reorder_covariates)
+  if (!is.null(chronAge)) chronAge <- .validate_age(
+    chronAge, samples, "chronAge", reorder_covariates, allowMissing = TRUE)
+  if (!is.null(sexVec)) sexVec <- .validate_sex(
+    sexVec, samples, reorder_covariates, allowMissing = TRUE)
+  if (!is.null(gestAge)) gestAge <- .validate_age(
+    gestAge, samples, "gestAge", reorder_covariates, allowMissing = TRUE)
   info <- clock_info(clock)
   missing_policy <- match.arg(missing_policy)
+  age_sex_dependency <- clock %in% c("GrimAgeV1", "GrimAgeV2", "PCGrimAge", "DNAmFitAge2023")
+  dependency_missing <- rep(FALSE, length(samples))
+  score_age <- chronAge
+  score_sex <- sexVec
+  if (age_sex_dependency && !is.null(chronAge) && !is.null(sexVec)) {
+    dependency_missing <- !is.finite(chronAge) | is.na(sexVec)
+    score_age[dependency_missing] <- 0
+    score_sex[dependency_missing] <- "Female"
+  }
   score <- if (info$engine == "linear") {
     weights <- load_clock_weights(clock, resource_dir)
     .score_linear(betaM, info, weights, missing_policy)
   } else {
-    .score_complex(betaM, info, chronAge, sexVec, missing_policy)
+    .score_complex(betaM, info, score_age, score_sex, missing_policy)
   }
-  cov <- score$qc$structural_coverage[[1L]]
-  comp <- compatibility_index(clock, tissue, platform, chronAge, cov)
+  if (age_sex_dependency && (is.null(chronAge) || is.null(sexVec))) {
+    dependency_missing[] <- TRUE
+  }
+  if (any(dependency_missing)) {
+    score$value[dependency_missing] <- NA_real_
+    score$raw[dependency_missing] <- NA_real_
+    score$qc$status[dependency_missing] <- "MISSING_AGE_OR_SEX"
+    if (is.data.frame(score$auxiliary) && nrow(score$auxiliary) == length(samples)) {
+      score$auxiliary[dependency_missing, ] <- NA
+    }
+  }
+  sample_coverage <- 1 - score$qc$missing_rate
+  rescue_method <- .rescue_from_qc(score$qc$status, missing_policy)
+  implied_required <- ifelse(sample_coverage > 0,
+                             round(score$qc$observed_probe_count / sample_coverage), NA_real_)
+  n_imputed <- ifelse(rescue_method == "none", 0L,
+                      pmax(0, implied_required - score$qc$observed_probe_count))
+  score$qc$sample_coverage <- sample_coverage
+  score$qc$rescue_method <- rescue_method
+  score$qc$n_imputed <- as.integer(n_imputed)
+  resource <- .clock_resource_metadata(clock, info)
+  validation_tier <- if ("validation_tier" %in% names(info)) {
+    as.character(info$validation_tier[[1L]])
+  } else "UNASSIGNED_M2"
+  comp <- compatibility_index(
+    clock = clock, tissue = tissue, platform = platform,
+    chronAge = chronAge, gestAge = gestAge,
+    coverage = score$qc$structural_coverage,
+    sample_ids = samples, sample_coverage = sample_coverage,
+    effective_weight_coverage = score$qc$effective_weight_coverage,
+    qc_status = score$qc$status, rescue_method = rescue_method,
+    n_imputed = n_imputed, score = score$value,
+    validation_tier = validation_tier,
+    model_version = .methylomni_version(), resource_hash = resource$resource_hash
+  )
   eaa <- data.frame()
   if (isTRUE(return_eaa) && !is.null(chronAge) && info$target == "chronological_age" &&
-      any(is.finite(score$value))) {
+      any(is.finite(score$value) & is.finite(chronAge))) {
     eaa <- compute_eaa(score$value, chronAge, clock_id = clock)
   }
   if (isTRUE(return_eaa) && !is.null(gestAge) && info$target == "gestational_age" &&
-      any(is.finite(score$value))) {
+      any(is.finite(score$value) & is.finite(gestAge))) {
     eaa <- compute_gaa(score$value, gestAge, clock_id = clock)
   }
   structure(list(
@@ -218,7 +287,10 @@ compute_clock <- function(betaM, clock, chronAge = NULL, sexVec = NULL, gestAge 
     provenance = data.frame(clock_id = clock,
       backend = if (info$engine == "haftorn_stability5") "mgcv_optional" else
         if (info$engine == "gpage") "gpage_python_optional" else "r_native",
-      engine = info$engine, implementation_state = info$implementation_state, resource_file = info$resource_file,
+      engine = info$engine, implementation_state = info$implementation_state,
+      validation_tier = validation_tier, model_version = .methylomni_version(),
+      resource_id = resource$resource_id, resource_file = info$resource_file,
+      resource_hash = resource$resource_hash,
       stringsAsFactors = FALSE), call = call
   ), class = "methylomni_clock_result")
 }
@@ -237,9 +309,12 @@ compute_clocks <- function(betaM, clockNames = "all", chronAge = NULL,
   missing_policy <- match.arg(missing_policy)
   betaM <- .validate_beta_matrix(betaM)
   samples <- colnames(betaM)
-  if (!is.null(chronAge)) chronAge <- .validate_age(chronAge, samples, "chronAge", reorder_covariates)
-  if (!is.null(sexVec)) sexVec <- .validate_sex(sexVec, samples, reorder_covariates)
-  if (!is.null(gestAge)) gestAge <- .validate_age(gestAge, samples, "gestAge", reorder_covariates)
+  if (!is.null(chronAge)) chronAge <- .validate_age(
+    chronAge, samples, "chronAge", reorder_covariates, allowMissing = TRUE)
+  if (!is.null(sexVec)) sexVec <- .validate_sex(
+    sexVec, samples, reorder_covariates, allowMissing = TRUE)
+  if (!is.null(gestAge)) gestAge <- .validate_age(
+    gestAge, samples, "gestAge", reorder_covariates, allowMissing = TRUE)
   if (length(clockNames) == 1L && clockNames == "all") clockNames <- clock_catalog()$clock_id
   bad <- setdiff(clockNames, clock_catalog()$clock_id)
   if (length(bad)) stop("Unknown clock(s): ", paste(bad, collapse = ", "), call. = FALSE)

@@ -1,6 +1,6 @@
 # MethylOmni
 
-MethylOmni provides one audited R interface for DNA methylation clocks. The input contract is the same for one clock and for the complete catalog: a numeric beta matrix with CpGs in rows and samples in columns. Every result includes probe QC, provenance, a `Compatibility_Index`, and EAA/GAA fields when the required age variable is supplied.
+MethylOmni provides one audited R interface for DNA methylation clocks. The input contract is the same for one clock and for the complete catalog: a numeric beta matrix with CpGs in rows and samples in columns. Every result includes sample-level probe QC, provenance, a `Compatibility_Index`, and explicit EAA/GAA computability fields.
 
 The companion `MethylOmniData` package contains coefficient tables and model resources. Install it before the core package.
 
@@ -31,9 +31,9 @@ The Haftorn five-CpG model uses the optional R package `mgcv`. The GP-age models
 MethylOmni does not read IDAT files directly. Preprocess IDATs with a standard methylation workflow, then provide:
 
 - `betaM`: numeric matrix/data frame; unique CpG row names, unique sample column names, beta values in `[0, 1]`.
-- `chronAge`: named numeric vector in years, with names matching `colnames(betaM)`.
+- `chronAge`: named numeric vector in years, with names matching `colnames(betaM)`; NA is retained as unknown for the affected sample.
 - `gestAge`: named numeric vector in weeks for gestational-age clocks.
-- `sexVec`: optional named vector (`Male`/`Female`) for clocks that require sex.
+- `sexVec`: optional named vector (`Male`/`Female`/NA) for clocks that require sex.
 - `tissue` and `platform`: explicit labels used by the safety layer, for example `"whole blood"` and `"EPICv2"`.
 
 Do not silently transpose the matrix, use M-values in place of beta values, or discard missing-probe QC.
@@ -104,7 +104,10 @@ gp@qc[, c("clock_id", "status")]
 reference_means <- readRDS("validated_probe_reference_means.rds")
 imp <- reference_impute_beta(
   betaM, reference_means, clockNames = "all",
-  max_impute_fraction = 0.25
+  max_impute_fraction = 0.25,
+  reference_id = "external_reference_v1",
+  reference_sample_ids = reference_sample_ids,
+  reference_frozen_at = "2026-08-21"
 )
 write.csv(imp$audit, "reference_imputation_audit.csv", row.names = FALSE)
 fit_imp <- compute_clocks(imp$betaM, "all", chronAge = age, sexVec = sex)
@@ -114,7 +117,9 @@ Always retain `imp$audit`. A rescued score is not equivalent to a directly measu
 
 ## Output interpretation
 
-`MethylOmniResult` contains `scores`, `qc`, `compatibility`, `eaa`, `provenance`, `status`, and `call`. Treat `Compatibility_Index` traffic lights as part of the result contract: `ALERT` means the numeric value should not be reported as biologically valid, even if it is finite.
+`MethylOmniResult` contains `scores`, `qc`, `compatibility`, `eaa`, `provenance`, `status`, and `call`. `compatibility` contains exactly one row for every sample-clock pair. Treat its traffic lights as part of the result contract: `ALERT` means the numeric value should not be reported as biologically valid, even if it is finite. The v0.3.0 rule-based `Compatibility_Index` is explicitly uncalibrated until the independent benchmark is complete; it is not a probability.
+
+Use `compatibility_vocabularies()` to inspect accepted tissue and platform aliases. `EPIC` is the EPIC v1 alias; provide `EPICv2` or `GPL33022` explicitly for EPIC v2.
 
 ## Documentation and citation
 

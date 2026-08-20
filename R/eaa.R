@@ -1,12 +1,13 @@
 .validate_score_age_pair <- function(clockAge, age, ageName = "chronAge",
                                      reorder = FALSE) {
-  if (!is.numeric(clockAge) || !length(clockAge) || all(!is.finite(clockAge))) {
-    stop("`clockAge` must be numeric and contain at least one finite value.", call. = FALSE)
+  if (!is.numeric(clockAge) || !length(clockAge) || any(is.infinite(clockAge))) {
+    stop("`clockAge` must be a non-empty numeric vector containing no infinite values.", call. = FALSE)
   }
   sampleNames <- names(clockAge)
   if (is.null(sampleNames)) sampleNames <- paste0("sample_", seq_along(clockAge))
   names(clockAge) <- sampleNames
-  age <- .validate_age(age, sampleNames, ageName, reorder = reorder, allowUnnamed = TRUE)
+  age <- .validate_age(age, sampleNames, ageName, reorder = reorder,
+                       allowUnnamed = TRUE, allowMissing = TRUE)
   list(clockAge = clockAge, age = age, sampleNames = sampleNames)
 }
 
@@ -24,8 +25,22 @@
   } else if (!identical(rownames(x), sampleNames)) {
     stop("rownames(cellCounts) must be identical to clockAge sample names, including order.", call. = FALSE)
   }
-  if (anyNA(x) || any(!is.finite(x))) stop("`cellCounts` must be finite.", call. = FALSE)
+  if (any(is.infinite(x))) stop("`cellCounts` must not contain infinite values.", call. = FALSE)
   x
+}
+
+.residual_measure <- function(outcome, age, minimum_complete = 3L) {
+  ok <- is.finite(outcome) & is.finite(age)
+  result <- rep(NA_real_, length(outcome))
+  status <- rep("NOT_COMPUTABLE_MISSING_CLOCK_OR_AGE", length(outcome))
+  if (sum(ok) < minimum_complete || stats::sd(age[ok]) == 0) {
+    status[ok] <- "NOT_COMPUTABLE_INSUFFICIENT_COMPLETE_CASES"
+    return(list(value = result, status = status))
+  }
+  fit <- stats::lm(outcome[ok] ~ age[ok])
+  result[ok] <- stats::residuals(fit)
+  status[ok] <- "COMPUTED_COHORT_RESIDUAL"
+  list(value = result, status = status)
 }
 
 #' Compute epigenetic age acceleration measures
@@ -44,44 +59,65 @@ compute_eaa <- function(clockAge, chronAge, cellCounts = NULL,
   z <- .validate_score_age_pair(clockAge, chronAge, "chronAge", reorder_covariates)
   allowed <- c("DeltaAge", "ResidualEAA", "IEAA", "EEAA")
   if (any(!method %in% allowed)) stop("Unknown EAA method.", call. = FALSE)
+  method <- unique(method)
+  n <- length(z$sampleNames)
   out <- data.frame(
     sample_id = z$sampleNames, clock_id = as.character(clock_id)[1L],
     clockAge = unname(z$clockAge), chronAge = unname(z$age),
     DeltaAge = NA_real_, ResidualEAA = NA_real_, IEAA = NA_real_, EEAA = NA_real_,
-    stringsAsFactors = FALSE
+    DeltaAge_status = "NOT_REQUESTED", ResidualEAA_status = "NOT_REQUESTED",
+    IEAA_status = "NOT_REQUESTED", EEAA_status = "NOT_REQUESTED",
+    eaa_contract_version = "v0.3.0", stringsAsFactors = FALSE
   )
-  if ("DeltaAge" %in% method) out$DeltaAge <- z$clockAge - z$age
+  pair_ok <- is.finite(z$clockAge) & is.finite(z$age)
+  if ("DeltaAge" %in% method) {
+    out$DeltaAge[pair_ok] <- z$clockAge[pair_ok] - z$age[pair_ok]
+    out$DeltaAge_status <- ifelse(pair_ok, "COMPUTED_DIFFERENCE",
+                                  "NOT_COMPUTABLE_MISSING_CLOCK_OR_AGE")
+  }
   if ("ResidualEAA" %in% method) {
-    fit <- stats::lm(z$clockAge ~ z$age, na.action = stats::na.exclude)
-    out$ResidualEAA <- stats::residuals(fit)
+    residual <- .residual_measure(z$clockAge, z$age)
+    out$ResidualEAA <- residual$value
+    out$ResidualEAA_status <- residual$status
   }
   if ("IEAA" %in% method) {
     if (is.null(cellCounts)) {
-      attr(out, "IEAA_status") <- "not_computed_cellCounts_required"
+      out$IEAA_status <- "NOT_COMPUTABLE_CELL_COUNTS_REQUIRED"
     } else {
       cells <- .validate_cell_counts(cellCounts, z$sampleNames, reorder_covariates)
-      dat <- data.frame(clockAge = z$clockAge, chronAge = z$age, cells, check.names = FALSE)
-      varying <- vapply(dat[, -(1:2), drop = FALSE], function(x) stats::sd(x) > 0, logical(1))
-      dat <- dat[, c(TRUE, TRUE, varying), drop = FALSE]
-      if (ncol(dat) <= 2L) stop("No varying cell-count columns are available for IEAA.", call. = FALSE)
-      if (nrow(dat) <= ncol(dat) + 2L) {
-        attr(out, "IEAA_status") <- "not_computed_insufficient_residual_degrees_of_freedom"
-      } else {
-        fit <- stats::lm(clockAge ~ ., data = dat, na.action = stats::na.exclude)
-        out$IEAA <- stats::residuals(fit)
-        attr(out, "IEAA_status") <- "cohort_residual_adjusted_for_cell_counts"
+      complete <- pair_ok & apply(cells, 1L, function(x) all(is.finite(x)))
+      varying <- if (sum(complete) > 1L) {
+        vapply(seq_len(ncol(cells)), function(j) stats::sd(cells[complete, j]) > 0, logical(1))
+      } else rep(FALSE, ncol(cells))
+      parameter_count <- 2L + sum(varying)
+      out$IEAA_status <- ifelse(complete,
+        "NOT_COMPUTABLE_INSUFFICIENT_RESIDUAL_DEGREES_OF_FREEDOM",
+        "NOT_COMPUTABLE_MISSING_CLOCK_AGE_OR_CELLS")
+      if (any(varying) && sum(complete) > parameter_count + 2L) {
+        dat <- data.frame(clockAge = z$clockAge[complete], chronAge = z$age[complete],
+                          cells[complete, varying, drop = FALSE], check.names = FALSE)
+        fit <- stats::lm(clockAge ~ ., data = dat)
+        out$IEAA[complete] <- stats::residuals(fit)
+        out$IEAA_status[complete] <- "COMPUTED_COHORT_RESIDUAL_ADJUSTED_FOR_CELLS"
+      } else if (!any(varying)) {
+        out$IEAA_status[complete] <- "NOT_COMPUTABLE_NO_VARYING_CELL_COUNTS"
       }
     }
   }
   if ("EEAA" %in% method) {
     if (is.null(extrinsicAge)) {
-      attr(out, "EEAA_status") <- "not_computed_extrinsicAge_required"
+      out$EEAA_status <- "NOT_COMPUTABLE_EXTRINSIC_AGE_REQUIRED"
     } else {
       extrinsicAge <- .validate_age(extrinsicAge, z$sampleNames, "extrinsicAge",
-                                    reorder_covariates, allowUnnamed = TRUE)
-      fit <- stats::lm(extrinsicAge ~ z$age, na.action = stats::na.exclude)
-      out$EEAA <- stats::residuals(fit)
-      attr(out, "EEAA_status") <- "cohort_residual_of_declared_extrinsic_age_index"
+                                    reorder_covariates, allowUnnamed = TRUE,
+                                    allowMissing = TRUE)
+      residual <- .residual_measure(extrinsicAge, z$age)
+      out$EEAA <- residual$value
+      out$EEAA_status <- ifelse(
+        residual$status == "COMPUTED_COHORT_RESIDUAL",
+        "COMPUTED_RESIDUAL_OF_DECLARED_EXTRINSIC_INDEX",
+        sub("CLOCK_OR_AGE", "EXTRINSIC_OR_CHRONOLOGICAL_AGE", residual$status, fixed = TRUE)
+      )
     }
   }
   out
@@ -97,11 +133,22 @@ compute_eaa <- function(clockAge, chronAge, cellCounts = NULL,
 compute_gaa <- function(clockAge, gestAge, residual = TRUE,
                         reorder_covariates = FALSE, clock_id = NA_character_) {
   z <- .validate_score_age_pair(clockAge, gestAge, "gestAge", reorder_covariates)
+  pair_ok <- is.finite(z$clockAge) & is.finite(z$age)
   out <- data.frame(
     sample_id = z$sampleNames, clock_id = as.character(clock_id)[1L],
     clockAge = unname(z$clockAge), gestAge = unname(z$age),
-    GAA = unname(z$clockAge - z$age), ResidualGAA = NA_real_, stringsAsFactors = FALSE
+    GAA = NA_real_, ResidualGAA = NA_real_,
+    GAA_status = ifelse(pair_ok, "COMPUTED_DIFFERENCE",
+                        "NOT_COMPUTABLE_MISSING_CLOCK_OR_GESTATIONAL_AGE"),
+    ResidualGAA_status = "NOT_REQUESTED",
+    eaa_contract_version = "v0.3.0", stringsAsFactors = FALSE
   )
-  if (isTRUE(residual)) out$ResidualGAA <- stats::residuals(stats::lm(z$clockAge ~ z$age, na.action = stats::na.exclude))
+  out$GAA[pair_ok] <- z$clockAge[pair_ok] - z$age[pair_ok]
+  if (isTRUE(residual)) {
+    fit <- .residual_measure(z$clockAge, z$age)
+    out$ResidualGAA <- fit$value
+    out$ResidualGAA_status <- sub("CLOCK_OR_AGE", "CLOCK_OR_GESTATIONAL_AGE",
+                                  fit$status, fixed = TRUE)
+  }
   out
 }

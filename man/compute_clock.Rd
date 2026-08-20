@@ -22,11 +22,11 @@ epiMarker(betaM, clockNames = "all", chronAge = NULL, sexVec = NULL,
   \item{betaM}{Numeric beta-value matrix with CpG probes in rows and samples in columns.}
   \item{clock}{One clock identifier returned by \code{clock_catalog()}.}
   \item{clockNames}{Clock identifiers or \code{"all"}.}
-  \item{chronAge}{Numeric chronological age vector, preferably named by sample.}
-  \item{sexVec}{Character/factor vector containing \code{Male} or \code{Female}.}
+  \item{chronAge}{Numeric chronological age vector, preferably named by sample. NA is retained as unknown context.}
+  \item{sexVec}{Character/factor vector containing \code{Male}, \code{Female}, or NA. Covariate-dependent clocks fail only affected samples.}
   \item{gestAge}{Numeric gestational-age vector in weeks.}
-  \item{tissue}{Observed tissue label used by Compatibility_Index.}
-  \item{platform}{Observed array platform.}
+  \item{tissue}{Observed tissue label of length one or one value per sample.}
+  \item{platform}{Observed array platform of length one or one value per sample; EPIC v1 and EPIC v2 are distinct.}
   \item{missing_policy}{Strict failure, dynamic weight/reference rescue, or row-mean sensitivity mode.}
   \item{reorder_covariates}{Whether named covariates may be reordered to sample columns.}
   \item{resource_dir}{Optional directory containing coefficient CSV files.}
@@ -37,7 +37,7 @@ epiMarker(betaM, clockNames = "all", chronAge = NULL, sexVec = NULL,
   \item{verbose}{Whether the alias reports progress.}
   \item{...}{Model-specific options reserved for future engines.}
 }
-\value{\code{compute_clock()} returns a list with score, QC, compatibility,
+\value{\code{compute_clock()} returns a list with score, sample-level QC and compatibility,
 provenance and optional EAA. \code{compute_clocks()} and \code{epiMarker()}
 return a \code{MethylOmniResult}.}
 \description{The public input convention matches OmniAgeR: CpG-by-sample beta

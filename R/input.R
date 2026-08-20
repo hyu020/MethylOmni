@@ -60,24 +60,28 @@
 }
 
 .validate_age <- function(age, sampleNames, argumentName = "chronAge",
-                          reorder = FALSE, allowUnnamed = TRUE) {
+                          reorder = FALSE, allowUnnamed = TRUE,
+                          allowMissing = FALSE) {
   if (!is.numeric(age) || length(age) != length(sampleNames)) {
     stop(sprintf("`%s` must be numeric with exactly one value per sample.", argumentName), call. = FALSE)
   }
-  if (anyNA(age) || any(!is.finite(age))) {
+  if (!isTRUE(allowMissing) && (anyNA(age) || any(!is.finite(age)))) {
     stop(sprintf("`%s` must not contain missing or non-finite values.", argumentName), call. = FALSE)
+  }
+  if (isTRUE(allowMissing) && any(is.infinite(age))) {
+    stop(sprintf("`%s` may contain NA but not infinite values.", argumentName), call. = FALSE)
   }
   .validate_sample_names(age, sampleNames, argumentName, reorder, allowUnnamed)
 }
 
 .validate_sex <- function(sexVec, sampleNames, reorder = FALSE,
-                          allowUnnamed = TRUE) {
+                          allowUnnamed = TRUE, allowMissing = FALSE) {
   oldNames <- names(sexVec)
   sexVec <- as.character(sexVec)
   names(sexVec) <- oldNames
-  if (length(sexVec) != length(sampleNames) || anyNA(sexVec) ||
-      any(!sexVec %in% c("Male", "Female"))) {
-    stop("`sexVec` must contain one `Male` or `Female` value per sample.", call. = FALSE)
+  allowed <- sexVec %in% c("Male", "Female") | (isTRUE(allowMissing) & is.na(sexVec))
+  if (length(sexVec) != length(sampleNames) || any(!allowed)) {
+    stop("`sexVec` must contain one `Male`, `Female`, or permitted NA value per sample.", call. = FALSE)
   }
   .validate_sample_names(sexVec, sampleNames, "sexVec", reorder, allowUnnamed)
 }
