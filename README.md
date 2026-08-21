@@ -59,6 +59,7 @@ fit <- compute_clocks(
   tissue = "whole blood",
   platform = "EPICv2",
   missing_policy = "dwr",
+  batch_size = 100, # recommended for large cohorts
   reorder_covariates = TRUE
 )
 
@@ -72,6 +73,9 @@ fit@provenance
 `compute_clocks()` returns a `MethylOmniResult` object, so its components are
 accessed with `@`. `compute_clock()` returns a single-clock list, whose
 components are accessed with `$` (for example, `one$score` and `one$qc`).
+For large cohorts, `batch_size` limits intermediate memory use while preserving
+sample order. Cohort-level residual EAA/GAA is calculated after chunks are
+recombined, not separately within each chunk.
 
 The strictest option is `missing_policy = "strict"`; `"dwr"` applies only model-specific dynamic-weight-rescaling gates; `"row_mean"` is an explicit sensitivity option.
 

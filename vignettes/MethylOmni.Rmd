@@ -58,7 +58,7 @@ one <- compute_clock(
 all <- compute_clocks(
   betaM, clockNames = "all", chronAge = chronAge, sexVec = sexVec,
   tissue = "whole blood", platform = "EPICv2",
-  missing_policy = "strict"
+  missing_policy = "strict", batch_size = 100
 )
 all@scores
 all@qc
@@ -66,6 +66,10 @@ all@compatibility
 
 kept <- epiMarker(betaM, clockNames = "all", minCoverage = 0.85)
 ```
+
+`batch_size` is recommended for large cohorts. It constrains intermediate
+memory without changing sample order; cohort-level residual EAA/GAA is fitted
+after all chunks have been recombined.
 
 `coverage_report()` reports required-probe availability before scoring;
 `load_clock_weights()` exposes linear-model coefficients. The default strict

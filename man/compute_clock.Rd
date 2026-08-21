@@ -13,7 +13,7 @@ compute_clocks(betaM, clockNames = "all", chronAge = NULL, sexVec = NULL,
   gestAge = NULL, tissue = NULL, platform = NULL,
   missing_policy = c("strict", "dwr", "row_mean"),
   reorder_covariates = FALSE, resource_dir = getOption("MethylOmni.resource_dir"),
-  return_eaa = TRUE, ...)
+  return_eaa = TRUE, batch_size = NULL, ...)
 
 epiMarker(betaM, clockNames = "all", chronAge = NULL, sexVec = NULL,
   minCoverage = 0.5, verbose = TRUE, ...)
@@ -31,6 +31,9 @@ epiMarker(betaM, clockNames = "all", chronAge = NULL, sexVec = NULL,
   \item{reorder_covariates}{Whether named covariates may be reordered to sample columns.}
   \item{resource_dir}{Optional directory containing coefficient CSV files.}
   \item{return_eaa}{Whether eligible age-acceleration outputs are returned.}
+  \item{batch_size}{Optional positive number of samples processed per chunk.
+  Chunk outputs retain original sample order, and cohort-level EAA/GAA
+  residuals are calculated after all chunks are recombined.}
   \item{minCoverage}{Minimum required-probe coverage. Clocks below this
   threshold are removed consistently from scores, QC, compatibility,
   provenance, and EAA outputs.}

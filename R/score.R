@@ -298,13 +298,16 @@ compute_clock <- function(betaM, clock, chronAge = NULL, sexVec = NULL, gestAge 
 #' Compute multiple DNA methylation clocks
 #' @inheritParams compute_clock
 #' @param clockNames Character clock identifiers or `all`.
+#' @param batch_size Optional positive integer number of samples per processing
+#'   chunk. Scores and QC are combined in original sample order; cohort-level
+#'   EAA/GAA residuals are calculated only after all chunks are recombined.
 #' @export
 compute_clocks <- function(betaM, clockNames = "all", chronAge = NULL,
                            sexVec = NULL, gestAge = NULL, tissue = NULL, platform = NULL,
                            missing_policy = c("strict", "dwr", "row_mean"),
                            reorder_covariates = FALSE,
                            resource_dir = getOption("MethylOmni.resource_dir"),
-                           return_eaa = TRUE, ...) {
+                           return_eaa = TRUE, batch_size = NULL, ...) {
   call <- match.call()
   missing_policy <- match.arg(missing_policy)
   betaM <- .validate_beta_matrix(betaM)
@@ -318,6 +321,51 @@ compute_clocks <- function(betaM, clockNames = "all", chronAge = NULL,
   if (length(clockNames) == 1L && clockNames == "all") clockNames <- clock_catalog()$clock_id
   bad <- setdiff(clockNames, clock_catalog()$clock_id)
   if (length(bad)) stop("Unknown clock(s): ", paste(bad, collapse = ", "), call. = FALSE)
+  if (!is.null(batch_size)) {
+    if (!is.numeric(batch_size) || length(batch_size) != 1L ||
+        !is.finite(batch_size) || batch_size < 1 || batch_size != as.integer(batch_size)) {
+      stop("`batch_size` must be NULL or a positive integer.", call. = FALSE)
+    }
+    batch_size <- as.integer(batch_size)
+  }
+  if (!is.null(batch_size) && ncol(betaM) > batch_size) {
+    groups <- split(seq_len(ncol(betaM)), ceiling(seq_len(ncol(betaM)) / batch_size))
+    chunks <- lapply(groups, function(idx) compute_clocks(
+      betaM[, idx, drop = FALSE], clockNames = clockNames,
+      chronAge = if (is.null(chronAge)) NULL else chronAge[idx],
+      sexVec = if (is.null(sexVec)) NULL else sexVec[idx],
+      gestAge = if (is.null(gestAge)) NULL else gestAge[idx],
+      tissue = tissue, platform = platform, missing_policy = missing_policy,
+      reorder_covariates = FALSE, resource_dir = resource_dir,
+      return_eaa = FALSE, batch_size = NULL, ...
+    ))
+    scores <- do.call(rbind, lapply(chunks, methods::slot, "scores"))
+    rownames(scores) <- NULL
+    qc <- do.call(rbind, lapply(chunks, methods::slot, "qc")); rownames(qc) <- NULL
+    comp <- do.call(rbind, lapply(chunks, methods::slot, "compatibility")); rownames(comp) <- NULL
+    prov <- unique(do.call(rbind, lapply(chunks, methods::slot, "provenance"))); rownames(prov) <- NULL
+    eaa_rows <- list()
+    if (isTRUE(return_eaa)) {
+      for (id in clockNames) {
+        info <- clock_info(id)
+        value <- setNames(scores[[id]], scores$sample_id)
+        if (!is.null(chronAge) && info$target == "chronological_age" &&
+            any(is.finite(value) & is.finite(chronAge))) {
+          eaa_rows[[id]] <- compute_eaa(value, chronAge, clock_id = id)
+        }
+        if (!is.null(gestAge) && info$target == "gestational_age" &&
+            any(is.finite(value) & is.finite(gestAge))) {
+          eaa_rows[[id]] <- compute_gaa(value, gestAge, clock_id = id)
+        }
+      }
+    }
+    eaa <- if (length(eaa_rows)) do.call(rbind, eaa_rows) else data.frame()
+    return(methods::new(
+      "MethylOmniResult", scores = scores, qc = qc, compatibility = comp,
+      eaa = eaa, provenance = prov,
+      status = sprintf("completed_in_%d_chunks", length(chunks)), call = call
+    ))
+  }
   results <- lapply(clockNames, function(id) compute_clock(
     betaM, id, chronAge, sexVec, gestAge, tissue, platform, missing_policy,
     reorder_covariates = FALSE, resource_dir = resource_dir, return_eaa = return_eaa, ...
