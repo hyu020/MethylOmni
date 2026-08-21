@@ -3,7 +3,9 @@
 \title{Calculate a Sample-Level Tissue, Age, Platform and Coverage Compatibility Index}
 \description{Produces one row per sample and clock with a transparent rule-based score,
 mandatory traffic-light state, explicit reason codes and model provenance. The v0.3.0
-rule score is uncalibrated and must not be interpreted as a probability of biological validity.}
+rule score was externally evaluated in M6 but did not outperform a simple coverage gate;
+it is therefore explicitly not a calibrated probability of biological validity. Traffic
+states are \code{GREEN}, \code{YELLOW}, \code{RED}, and \code{UNVERIFIED}.}
 \usage{
 compatibility_index(clock, tissue = NULL, platform = NULL,
   chronAge = NULL, coverage = NA_real_, sample_ids = NULL,

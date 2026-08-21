@@ -8,7 +8,7 @@ test_that("Compatibility is sample-by-clock and uses controlled vocabularies", {
     coverage = c(S1 = 1, S2 = 1, S3 = 1),
     sample_coverage = c(S1 = 1, S2 = 1, S3 = 1),
     effective_weight_coverage = c(S1 = 1, S2 = 1, S3 = 1),
-    qc_status = rep("QC_STRICT_PASS", 3)
+    qc_status = rep("QC_STRICT_PASS", 3), validation_tier = "A"
   )
   expect_equal(nrow(comp), 3L)
   expect_identical(comp$sample_id, c("S1", "S2", "S3"))
@@ -18,8 +18,8 @@ test_that("Compatibility is sample-by-clock and uses controlled vocabularies", {
                    c("PLATFORM_MATCH", "PLATFORM_NOT_IN_TRAINING_SET", "PLATFORM_MATCH"))
   expect_identical(comp$age_status,
                    c("AGE_IN_TRAINING_RANGE", "AGE_IN_TRAINING_RANGE", "AGE_OUTSIDE_TRAINING_RANGE"))
-  expect_identical(comp$traffic_light, c("PASS", "ALERT", "WARNING"))
-  expect_true(all(comp$calibration_state == "UNCALIBRATED_M6"))
+  expect_identical(comp$traffic_light, c("GREEN", "YELLOW", "YELLOW"))
+  expect_true(all(comp$calibration_state == "RULE_BASED_NOT_CALIBRATED_PROBABILITY"))
 })
 
 test_that("EPICv1 and EPICv2 are not silently conflated", {
@@ -27,12 +27,12 @@ test_that("EPICv1 and EPICv2 are not silently conflated", {
     "Haftorn_EPIC_GA2021", sample_ids = c("v1", "v2"),
     tissue = "cord blood", platform = c("EPIC", "EPICv2"),
     gestAge = c(39, 39), coverage = 1, sample_coverage = 1,
-    effective_weight_coverage = 1, qc_status = "QC_STRICT_PASS"
+    effective_weight_coverage = 1, qc_status = "QC_STRICT_PASS", validation_tier = "A"
   )
   expect_identical(comp$platform_canonical, c("EPICv1", "EPICv2"))
   expect_identical(comp$platform_status,
                    c("PLATFORM_MATCH", "PLATFORM_NOT_IN_TRAINING_SET"))
-  expect_identical(comp$traffic_light, c("PASS", "WARNING"))
+  expect_identical(comp$traffic_light, c("GREEN", "YELLOW"))
 })
 
 test_that("compute_clock returns sample-level compatibility and QC contract", {
@@ -99,7 +99,7 @@ test_that("hard coverage gates remain red at the sample level", {
   )
   expect_false(comp$hard_fail[[1L]])
   expect_true(comp$hard_fail[[2L]])
-  expect_equal(comp$traffic_light[[2L]], "ALERT")
+  expect_equal(comp$traffic_light[[2L]], "RED")
   expect_match(comp$warning_codes[[2L]], "HARD_COVERAGE_GATE")
 })
 
@@ -108,4 +108,15 @@ test_that("accepted compatibility vocabularies are inspectable", {
   expect_true(all(c("tissue", "platform") %in% names(vocab)))
   expect_true(all(c("EPICv1", "EPICv2") %in% vocab$platform$canonical))
   expect_true(all(c("blood", "cord_blood", "placenta") %in% vocab$tissue$canonical))
+})
+
+test_that("unvalidated model contexts cannot be labeled green", {
+  comp <- compatibility_index(
+    "Hannum2013", sample_ids = "S1", tissue = "blood", platform = "450K",
+    chronAge = 50, coverage = 1, sample_coverage = 1,
+    effective_weight_coverage = 1, qc_status = "QC_STRICT_PASS",
+    validation_tier = "C"
+  )
+  expect_equal(comp$traffic_light, "UNVERIFIED")
+  expect_equal(comp$calibration_state, "RULE_BASED_NOT_CALIBRATED_PROBABILITY")
 })

@@ -169,9 +169,9 @@ compatibility_vocabularies <- function() {
 
 #' Calculate a transparent sample-level Compatibility Index
 #'
-#' The index is a rule-based engineering score until the empirical calibration
-#' planned for MethylOmni v0.3.0 M6 is completed. It must not be interpreted as
-#' a calibrated probability of biological validity.
+#' The index is a transparent rule-based engineering score. M6 external
+#' validation did not outperform a simple coverage gate, so it must not be
+#' interpreted as a calibrated probability of biological validity.
 #'
 #' @param clock Clock identifier.
 #' @param tissue Observed tissue; length 1 or one value per sample.
@@ -281,16 +281,24 @@ compatibility_index <- function(clock, tissue = NULL, platform = NULL,
     if (qc_failure[i]) r <- c(r, paste0("QC_", qc_status[i]))
     reasons[[i]] <- unique(r)
   }
-  tissue_alert <- tm$status == "TISSUE_MISMATCH"
-  warning_state <- lengths(reasons) > 0L
-  traffic <- ifelse(hard_fail | tissue_alert, "ALERT",
-                    ifelse(warning_state | (is.finite(index) & index < 0.75), "WARNING", "PASS"))
+  explicit_caution <- tm$status == "TISSUE_MISMATCH" |
+    pm$status == "PLATFORM_NOT_IN_TRAINING_SET" |
+    age_status == "AGE_OUTSIDE_TRAINING_RANGE" |
+    (!is.na(rescue_method) & nzchar(rescue_method) & rescue_method != "none") |
+    (is.finite(index) & index < 0.75)
+  context_unknown <- tm$status %in% c("TISSUE_UNKNOWN", "TISSUE_UNMAPPED") |
+    pm$status %in% c("PLATFORM_UNKNOWN", "PLATFORM_UNMAPPED") |
+    age_status == "AGE_UNKNOWN"
+  tier_verified <- as.character(validation_tier)[1L] %in% c("A", "B")
+  traffic <- ifelse(hard_fail, "RED",
+                    ifelse(explicit_caution, "YELLOW",
+                           ifelse(context_unknown | !tier_verified, "UNVERIFIED", "GREEN")))
 
   data.frame(
     sample_id = sample_ids, clock_id = rep(clock, n), score = score,
     score_unit = rep(.score_unit(info$target), n), Compatibility_Index = index,
-    traffic_light = traffic, compatibility_model = "rule_v0.3.0_uncalibrated",
-    calibration_state = "UNCALIBRATED_M6",
+    traffic_light = traffic, compatibility_model = "rule_v0.3.0_external_validation_downgrade",
+    calibration_state = "RULE_BASED_NOT_CALIBRATED_PROBABILITY",
     tissue_observed = tissue, tissue_canonical = tm$canonical,
     tissue_expected = tm$expected, tissue_score = tm$score, tissue_status = tm$status,
     platform_observed = platform, platform_canonical = pm$canonical,
