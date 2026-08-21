@@ -8,6 +8,8 @@ test_that("all clocks expose explicit scientific validation tiers", {
                   c("AltumAge", "EpiTOC1", "EpiTOC2"))
   expect_setequal(catalog$clock_id[catalog$validation_tier == "D"],
                   c("GPAge10", "GPAge30", "GPAge71"))
+  expect_equal(sum(catalog$equivalence_state == "INTERNAL_FORMULA_EQUIVALENT_ONLY"), 16L)
+  expect_equal(sum(catalog$equivalence_state == "AUTHORITATIVE_OUTPUT_PENDING"), 47L)
 })
 
 test_that("validation tier can propagate into result contracts", {

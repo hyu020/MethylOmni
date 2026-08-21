@@ -198,6 +198,12 @@
   )
   registry <- rbind(base, complex, omni, omni_special, biolearn, miage, fitage, developmental)
   official_equivalent <- c("AltumAge", "EpiTOC1", "EpiTOC2")
+  internal_formula_equivalent <- c(
+    "Horvath2013", "Hannum2013", "PhenoAge2018", "SkinBlood2018",
+    "PedBE2019", "Wu2019", "DNAmTL2019", "Zhang_BLUP2019",
+    "Zhang_EN2019", "Knight2016", "Bohlin_US2016", "Mayne2017",
+    "Haftorn_EPIC_GA2021", "Lee_RPC2019", "Lee_CPC2019", "Lee_rRPC2019"
+  )
   optional_not_executed <- c("GPAge10", "GPAge30", "GPAge71")
   registry$validation_tier <- ifelse(
     registry$clock_id %in% official_equivalent, "A",
@@ -206,7 +212,10 @@
   registry$equivalence_state <- ifelse(
     registry$clock_id %in% official_equivalent, "OFFICIAL_OUTPUT_EQUIVALENT",
     ifelse(registry$clock_id %in% optional_not_executed,
-           "OPTIONAL_BACKEND_NOT_EXECUTED", "AUTHORITATIVE_OUTPUT_PENDING")
+           "OPTIONAL_BACKEND_NOT_EXECUTED",
+           ifelse(registry$clock_id %in% internal_formula_equivalent,
+                  "INTERNAL_FORMULA_EQUIVALENT_ONLY",
+                  "AUTHORITATIVE_OUTPUT_PENDING"))
   )
   registry
 })

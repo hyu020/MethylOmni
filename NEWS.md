@@ -6,13 +6,16 @@
 - Enforced `epiMarker()` coverage filtering and restricted reference imputation
   to clock-required probes.
 - Added resource caching, regression tests, provenance notices, and a vignette.
-# MethylOmni 0.3.0.9000
+# MethylOmni 0.3.0
 
 - Assigned explicit scientific validation tiers to all 69 registered clocks.
   Tier A requires independent authoritative-output equivalence, Tier C marks a
   versioned computable implementation awaiting such equivalence, and Tier D
   marks an optional backend not executed in the frozen validation environment.
   These tiers describe implementation evidence, not biological fitness.
+- Corrected the evidence-state presentation: 16 linear clocks have completed
+  internal direct-formula equivalence tests, while 47 computable clocks remain
+  explicitly pending authoritative-output equivalence.
 - Compatibility output is now one row per sample and clock, with controlled
   tissue/platform vocabularies, explicit EPIC v1/v2 distinction, per-sample age
   range checks, coverage/EWC, QC, rescue, provenance and warning codes.
