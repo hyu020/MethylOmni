@@ -44,6 +44,20 @@ test_that("all-NA inputs trigger red safety states", {
   expect_true(all(is.na(dec$proportions)))
 })
 
+test_that("simplex deconvolution converges on identifiable reference mixtures", {
+  set.seed(20260821)
+  ref <- matrix(runif(1200), nrow = 200L, ncol = 6L,
+                dimnames = list(paste0("cg", seq_len(200L)), paste0("C", 1:6)))
+  truth <- c(0.08, 0.12, 0.20, 0.10, 0.30, 0.20)
+  beta <- matrix(ref %*% truth, ncol = 1L,
+                 dimnames = list(rownames(ref), "mix1"))
+  fit <- deconvolve_cells(beta, reference_id = "fixture",
+                          reference_matrix = ref, maxit = 1000L)
+  expect_true(fit$qc$solver_converged)
+  expect_equal(fit$qc$status, "PASS")
+  expect_equal(as.numeric(fit$proportions[1L, ]), truth, tolerance = 5e-5)
+})
+
 test_that("epiMarker applies minCoverage", {
   skip_if_not_installed("MethylOmniData")
   required <- names(MethylOmni:::.split_weights(load_clock_weights("Horvath2013"))$weights)

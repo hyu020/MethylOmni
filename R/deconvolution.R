@@ -6,18 +6,23 @@
   pmax(v - theta, 0)
 }
 
-.nnls_simplex <- function(A, b, maxit = 1000L, tol = 1e-9) {
+.nnls_simplex <- function(A, b, maxit = 1000L, tol = 1e-6) {
   k <- ncol(A)
   x <- rep(1 / k, k)
   gram <- crossprod(A)
   rhs <- crossprod(A, b)
-  step <- 1 / max(sum(abs(gram)), 1e-8)
+  # The gradient Lipschitz constant is the largest eigenvalue of A'A.  Using
+  # its reciprocal is both valid and substantially less conservative than a
+  # full-matrix absolute sum, which caused accurate fits to be mislabeled as
+  # max-iteration failures for highly correlated methylation references.
+  lipschitz <- max(eigen(gram, symmetric = TRUE, only.values = TRUE)$values)
+  step <- 1 / max(lipschitz, 1e-8)
   converged <- FALSE
   iterations <- 0L
   for (i in seq_len(maxit)) {
     iterations <- i
     next_x <- .simplex_project(x - step * as.numeric(gram %*% x - rhs))
-    if (max(abs(next_x - x)) < tol) {
+    if (max(abs(next_x - x)) <= tol * max(1, max(abs(x)))) {
       x <- next_x
       converged <- TRUE
       break
