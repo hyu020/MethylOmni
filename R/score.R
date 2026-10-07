@@ -36,7 +36,10 @@ load_clock_weights <- function(clock, resource_dir = getOption("MethylOmni.resou
   }
   if (requireNamespace("MethylOmniData", quietly = TRUE)) {
     path <- MethylOmniData::clock_resource_path(clock)
-    if (nzchar(path) && file.exists(path)) return(.read_weight_table(path))
+    exact <- path[basename(path) == info$resource_file[[1L]]]
+    if (length(exact) == 1L && nzchar(exact) && file.exists(exact)) {
+      return(.read_weight_table(exact))
+    }
   }
   bundled <- system.file("extdata", "weights", info$resource_file, package = "MethylOmni")
   if (nzchar(bundled) && file.exists(bundled)) return(.read_weight_table(bundled))
@@ -101,7 +104,7 @@ load_clock_weights <- function(clock, resource_dir = getOption("MethylOmni.resou
 coverage_report <- function(betaM, clock, weights = NULL) {
   betaM <- .validate_beta_matrix(betaM)
   info <- clock_info(clock)
-  required <- if (info$engine[[1L]] == "linear") {
+  required <- if (info$engine[[1L]] %in% c("linear", "globalclock")) {
     if (is.null(weights)) weights <- load_clock_weights(clock)
     names(.split_weights(weights)$weights)
   } else {
@@ -197,9 +200,11 @@ coverage_report <- function(betaM, clock, weights = NULL) {
 #' @param clock Clock identifier from [clock_catalog()].
 #' @param chronAge Optional chronological age vector aligned to samples.
 #' @param sexVec Optional `Male`/`Female` vector aligned to samples.
+#' @param gestAge Optional gestational-age vector in weeks.
 #' @param tissue Optional tissue label used by Compatibility_Index.
 #' @param platform Optional array platform label.
-#' @param missing_policy Missing-probe policy: strict, dwr, or row_mean.
+#' @param missing_policy Missing-probe policy: strict, dwr, row_mean, or
+#'   training_median. GlobalClock supports strict and training_median only.
 #' @param reorder_covariates Reorder named sample covariates by sample ID.
 #' @param resource_dir Optional coefficient directory.
 #' @param return_eaa Compute DeltaAge and ResidualEAA when age is supplied.
@@ -207,7 +212,7 @@ coverage_report <- function(betaM, clock, weights = NULL) {
 #' @export
 compute_clock <- function(betaM, clock, chronAge = NULL, sexVec = NULL, gestAge = NULL,
                           tissue = NULL, platform = NULL,
-                          missing_policy = c("strict", "dwr", "row_mean"),
+                          missing_policy = c("strict", "dwr", "row_mean", "training_median"),
                           reorder_covariates = FALSE, resource_dir = getOption("MethylOmni.resource_dir"),
                           return_eaa = TRUE, ...) {
   call <- match.call()
@@ -230,7 +235,12 @@ compute_clock <- function(betaM, clock, chronAge = NULL, sexVec = NULL, gestAge 
     score_age[dependency_missing] <- 0
     score_sex[dependency_missing] <- "Female"
   }
-  score <- if (info$engine == "linear") {
+  score <- if (info$engine == "globalclock") {
+    weights <- load_clock_weights(clock, resource_dir)
+    .score_globalclock(betaM, info, weights, missing_policy)
+  } else if (missing_policy == "training_median") {
+    .score_unsupported_policy(betaM, info)
+  } else if (info$engine == "linear") {
     weights <- load_clock_weights(clock, resource_dir)
     .score_linear(betaM, info, weights, missing_policy)
   } else {
@@ -251,15 +261,24 @@ compute_clock <- function(betaM, clock, chronAge = NULL, sexVec = NULL, gestAge 
   rescue_method <- .rescue_from_qc(score$qc$status, missing_policy)
   implied_required <- ifelse(sample_coverage > 0,
                              round(score$qc$observed_probe_count / sample_coverage), NA_real_)
+  if (!is.null(score$required_probe_count)) implied_required[] <- score$required_probe_count
   n_imputed <- ifelse(rescue_method == "none", 0L,
                       pmax(0, implied_required - score$qc$observed_probe_count))
   score$qc$sample_coverage <- sample_coverage
   score$qc$rescue_method <- rescue_method
   score$qc$n_imputed <- as.integer(n_imputed)
+  score$qc$required_probe_count <- as.integer(implied_required)
+  score$qc$missing_probe_count <- as.integer(implied_required - score$qc$observed_probe_count)
   resource <- .clock_resource_metadata(clock, info)
   validation_tier <- if ("validation_tier" %in% names(info)) {
     as.character(info$validation_tier[[1L]])
-  } else "UNASSIGNED_M2"
+  } else "UNASSIGNED"
+  custom_globalclock <- info$engine == "globalclock" && !is.null(resource_dir) &&
+    file.exists(file.path(resource_dir, info$resource_file[[1L]]))
+  if (custom_globalclock) {
+    resource <- list(resource_id = "user_supplied", resource_hash = NA_character_)
+    validation_tier <- "C"
+  }
   comp <- compatibility_index(
     clock = clock, tissue = tissue, platform = platform,
     chronAge = chronAge, gestAge = gestAge,
@@ -273,13 +292,14 @@ compute_clock <- function(betaM, clock, chronAge = NULL, sexVec = NULL, gestAge 
   )
   eaa <- data.frame()
   if (isTRUE(return_eaa) && !is.null(chronAge) && info$target == "chronological_age" &&
-      any(is.finite(score$value) & is.finite(chronAge))) {
+      (info$engine == "globalclock" || any(is.finite(score$value) & is.finite(chronAge)))) {
     eaa <- compute_eaa(score$value, chronAge, clock_id = clock)
   }
   if (isTRUE(return_eaa) && !is.null(gestAge) && info$target == "gestational_age" &&
       any(is.finite(score$value) & is.finite(gestAge))) {
     eaa <- compute_gaa(score$value, gestAge, clock_id = clock)
   }
+  eaa <- .attach_eaa_qc(eaa, score$qc)
   structure(list(
     score = score$value, raw_score = score$raw, qc = score$qc,
     auxiliary = score$auxiliary,
@@ -291,6 +311,8 @@ compute_clock <- function(betaM, clock, chronAge = NULL, sexVec = NULL, gestAge 
       validation_tier = validation_tier, model_version = .methylomni_version(),
       resource_id = resource$resource_id, resource_file = info$resource_file,
       resource_hash = resource$resource_hash,
+      model_definition_id = if (custom_globalclock) "user_supplied" else info$model_definition_id,
+      model_source_version = if (custom_globalclock) NA_character_ else info$model_source_version,
       stringsAsFactors = FALSE), call = call
   ), class = "methylomni_clock_result")
 }
@@ -304,7 +326,7 @@ compute_clock <- function(betaM, clock, chronAge = NULL, sexVec = NULL, gestAge 
 #' @export
 compute_clocks <- function(betaM, clockNames = "all", chronAge = NULL,
                            sexVec = NULL, gestAge = NULL, tissue = NULL, platform = NULL,
-                           missing_policy = c("strict", "dwr", "row_mean"),
+                           missing_policy = c("strict", "dwr", "row_mean", "training_median"),
                            reorder_covariates = FALSE,
                            resource_dir = getOption("MethylOmni.resource_dir"),
                            return_eaa = TRUE, batch_size = NULL, ...) {
@@ -350,16 +372,19 @@ compute_clocks <- function(betaM, clockNames = "all", chronAge = NULL,
         info <- clock_info(id)
         value <- setNames(scores[[id]], scores$sample_id)
         if (!is.null(chronAge) && info$target == "chronological_age" &&
-            any(is.finite(value) & is.finite(chronAge))) {
+            (info$engine == "globalclock" || any(is.finite(value) & is.finite(chronAge)))) {
           eaa_rows[[id]] <- compute_eaa(value, chronAge, clock_id = id)
         }
         if (!is.null(gestAge) && info$target == "gestational_age" &&
             any(is.finite(value) & is.finite(gestAge))) {
           eaa_rows[[id]] <- compute_gaa(value, gestAge, clock_id = id)
         }
+        if (!is.null(eaa_rows[[id]])) {
+          eaa_rows[[id]] <- .attach_eaa_qc(eaa_rows[[id]], qc[qc$clock_id == id, , drop = FALSE])
+        }
       }
     }
-    eaa <- if (length(eaa_rows)) do.call(rbind, eaa_rows) else data.frame()
+    eaa <- .bind_eaa_rows(eaa_rows)
     return(methods::new(
       "MethylOmniResult", scores = scores, qc = qc, compatibility = comp,
       eaa = eaa, provenance = prov,
@@ -376,16 +401,7 @@ compute_clocks <- function(betaM, clockNames = "all", chronAge = NULL,
   qc <- do.call(rbind, lapply(results, `[[`, "qc")); rownames(qc) <- NULL
   comp <- do.call(rbind, lapply(results, `[[`, "compatibility")); rownames(comp) <- NULL
   prov <- do.call(rbind, lapply(results, `[[`, "provenance")); rownames(prov) <- NULL
-  eaa_rows <- lapply(results, `[[`, "eaa")
-  eaa_rows <- eaa_rows[vapply(eaa_rows, nrow, integer(1)) > 0L]
-  eaa <- if (length(eaa_rows)) {
-    all_names <- unique(unlist(lapply(eaa_rows, names)))
-    eaa_rows <- lapply(eaa_rows, function(z) {
-      for (nm in setdiff(all_names, names(z))) z[[nm]] <- NA
-      z[, all_names, drop = FALSE]
-    })
-    do.call(rbind, eaa_rows)
-  } else data.frame()
+  eaa <- .bind_eaa_rows(lapply(results, `[[`, "eaa"))
   methods::new("MethylOmniResult", scores = scores, qc = qc,
                compatibility = comp, eaa = eaa, provenance = prov,
                status = "completed_with_explicit_qc", call = call)

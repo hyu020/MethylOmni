@@ -1,6 +1,6 @@
 .required_probes_for_clock <- function(clock) {
   info <- clock_info(clock)
-  if (info$engine[[1L]] == "linear") {
+  if (info$engine[[1L]] %in% c("linear", "globalclock")) {
     return(names(.split_weights(load_clock_weights(clock))$weights))
   }
   .complex_required_probes(info)

@@ -1,134 +1,103 @@
 # MethylOmni
 
-MethylOmni provides one audited R interface for DNA methylation clocks. The input contract is the same for one clock and for the complete catalog: a numeric beta matrix with CpGs in rows and samples in columns. Every result includes sample-level probe QC, provenance, a `Compatibility_Index`, and explicit EAA/GAA computability fields.
+MethylOmni is an R package for calculating DNA methylation clocks and age acceleration from CpG-by-sample beta matrices. Version 0.4.0 includes 71 models, including **GlobalClock160** and **GlobalClock12**. Results include predicted values, probe coverage, missing-data methods, model information and age-acceleration measures.
 
-The companion `MethylOmniData` package contains coefficient tables and model resources. Install it before the core package.
+Model coefficients and reference data are supplied by the companion [MethylOmniData](https://github.com/hyu020/MethylOmniData) package.
 
 ## Installation
 
-### GitHub development repositories
-
-The companion data repository is maintained at `hyu020/MethylOmniData`.
+Install the data package first:
 
 ```r
 install.packages("remotes")
-remotes::install_github("hyu020/MethylOmniData")
-remotes::install_github("hyu020/MethylOmni")
+remotes::install_github("hyu020/MethylOmniData", ref = "v0.4.0")
+remotes::install_github("hyu020/MethylOmni", ref = "v0.4.0")
 ```
 
-### Bioconductor (after acceptance)
+The current version is also available from the default branches by omitting `ref`. Access to a private repository requires an authorised GitHub account.
 
-```r
-if (!requireNamespace("BiocManager", quietly = TRUE))
-    install.packages("BiocManager")
-BiocManager::install(c("MethylOmniData", "MethylOmni"))
-```
+## GlobalClock: age and age acceleration
 
-The Haftorn five-CpG model uses the optional R package `mgcv`. The GP-age models use the optional `reticulate` plus Python `GPy` backend. These optional components never block installation or other clocks.
-
-## Prepare the input
-
-MethylOmni does not read IDAT files directly. Preprocess IDATs with a standard methylation workflow, then provide:
-
-- `betaM`: numeric matrix/data frame; unique CpG row names, unique sample column names, beta values in `[0, 1]`.
-- `chronAge`: named numeric vector in years, with names matching `colnames(betaM)`; NA is retained as unknown for the affected sample.
-- `gestAge`: named numeric vector in weeks for gestational-age clocks.
-- `sexVec`: optional named vector (`Male`/`Female`/NA) for clocks that require sex.
-- `tissue` and `platform`: explicit labels used by the safety layer, for example `"whole blood"` and `"EPICv2"`.
-
-Do not silently transpose the matrix, use M-values in place of beta values, or discard missing-probe QC.
-
-## Core examples
+The following runnable example creates synthetic beta values and example ages. Replace these with your own methylation matrix and sample ages for analysis.
 
 ```r
 library(MethylOmni)
 
-betaM <- readRDS("beta_matrix.rds")
-pheno <- read.csv("sample_annotation.csv", stringsAsFactors = FALSE)
-pheno <- pheno[match(colnames(betaM), pheno$sample_id), ]
-stopifnot(!anyNA(pheno$sample_id))
-
-age <- setNames(pheno$chronological_age_years, pheno$sample_id)
-sex <- setNames(pheno$sex, pheno$sample_id)
+ids <- c("GlobalClock160", "GlobalClock12")
+probes <- unique(unlist(lapply(ids, function(id) {
+  w <- load_clock_weights(id)
+  w$probe[w$probe != "(Intercept)"]
+})))
+set.seed(4010)
+betaM <- matrix(runif(length(probes) * 8, .1, .9),
+  nrow = length(probes), dimnames = list(probes, paste0("S", 1:8)))
+chronAge <- setNames(c(25, 32, 39, 46, 53, 60, 67, 74), colnames(betaM))
 
 fit <- compute_clocks(
-  betaM,
-  clockNames = "all",
-  chronAge = age,
-  sexVec = sex,
-  tissue = "whole blood",
-  platform = "EPICv2",
-  missing_policy = "dwr",
-  batch_size = 100, # recommended for large cohorts
-  reorder_covariates = TRUE
+  betaM, clockNames = ids, chronAge = chronAge,
+  tissue = "whole blood", platform = "EPICv2",
+  missing_policy = "strict"
 )
-
 fit@scores
-fit@qc
-fit@compatibility
-fit@eaa
-fit@provenance
+fit@eaa[, c("sample_id", "clock_id", "DeltaAge", "ResidualEAA")]
 ```
 
-`compute_clocks()` returns a `MethylOmniResult` object, so its components are
-accessed with `@`. `compute_clock()` returns a single-clock list, whose
-components are accessed with `$` (for example, `one$score` and `one$qc`).
-For large cohorts, `batch_size` limits intermediate memory use while preserving
-sample order. Cohort-level residual EAA/GAA is calculated after chunks are
-recombined, not separately within each chunk.
+`DeltaAge` is predicted age minus chronological age, in years. `ResidualEAA` is the residual from regressing predicted age on chronological age within the supplied cohort. A single sample can have a DeltaAge; a cohort residual requires at least three complete age-prediction pairs with varying ages.
 
-The strictest option is `missing_policy = "strict"`; `"dwr"` applies only model-specific dynamic-weight-rescaling gates; `"row_mean"` is an explicit sensitivity option.
+## Missing GlobalClock probes
 
-## Gestational and newly added clocks
+GlobalClock provides two choices:
+
+- `strict` requires all probes for the selected model and is the default.
+- `training_median` uses the model's fixed training medians if at least 80% of probes and 90% of absolute coefficient weight are observed.
 
 ```r
-gest <- setNames(pheno$gestational_age_weeks, pheno$sample_id)
-
-huvec <- compute_clock(
-  betaM, "HUVEC_GA2023", tissue = "HUVEC", platform = "EPIC"
+with_imputation <- compute_clocks(
+  betaM, ids, chronAge = chronAge,
+  tissue = "whole blood", platform = "EPICv2",
+  missing_policy = "training_median"
 )
-
-stable5 <- compute_clock(
-  betaM, "Haftorn_stability5_2023", gestAge = gest,
-  tissue = "cord blood", platform = "EPIC"
-)
-
-gp <- compute_clocks(
-  betaM, c("GPAge10", "GPAge30", "GPAge71"), chronAge = age,
-  tissue = "whole blood", platform = "EPIC"
-)
-gp@qc[, c("clock_id", "status")]
+with_imputation@qc
 ```
 
-`HUVEC_GA2023` uses the exact author coefficient table. `Haftorn_stability5_2023` uses the exact author GAM and returns gestational weeks. GP-age scores are returned only when the optional GPy backend is available; otherwise the QC status is `OPTIONAL_GPY_BACKEND_UNAVAILABLE`.
+Training medians are supplied with the coefficients; values are not estimated from the analysis cohort. The `dwr` and `row_mean` options are not supported for GlobalClock. Unsupported model-policy combinations return `NOT_COMPUTABLE_UNSUPPORTED_MISSING_POLICY` for the affected model.
 
-## Reference-based missing-probe rescue
+## Other clocks and larger cohorts
 
 ```r
-reference_means <- readRDS("validated_probe_reference_means.rds")
-imp <- reference_impute_beta(
-  betaM, reference_means, clockNames = "all",
-  max_impute_fraction = 0.25,
-  reference_id = "external_reference_v1",
-  reference_sample_ids = reference_sample_ids,
-  reference_frozen_at = "2026-08-21"
+clock_catalog()
+clock_info("GlobalClock160")
+
+# beta_full is your complete methylation matrix.
+# chronAge and sexVec are named vectors matching its sample columns.
+fit_all <- compute_clocks(
+  beta_full, clockNames = "all", chronAge = chronAge, sexVec = sexVec,
+  tissue = "whole blood", platform = "EPICv2",
+  missing_policy = "strict", batch_size = 100
 )
-write.csv(imp$audit, "reference_imputation_audit.csv", row.names = FALSE)
-fit_imp <- compute_clocks(imp$betaM, "all", chronAge = age, sexVec = sex)
 ```
 
-Always retain `imp$audit`. A rescued score is not equivalent to a directly measured score.
+`compute_clock()` returns a list, accessed with `$`. `compute_clocks()` and `epiMarker()` return a `MethylOmniResult`, accessed with `@`. `batch_size` limits intermediate memory; residual age acceleration is fitted once after all sample blocks have been combined.
 
-## Output interpretation
+The Haftorn five-CpG model optionally uses `mgcv`. GP-age models optionally use `reticulate` and Python `GPy`. GlobalClock runs entirely in R.
 
-`MethylOmniResult` contains `scores`, `qc`, `compatibility`, `eaa`, `provenance`, `status`, and `call`. `compatibility` contains exactly one row for every sample-clock pair. Treat its traffic lights as part of the result contract: `ALERT` means the numeric value should not be reported as biologically valid, even if it is finite. The v0.3.0 rule-based `Compatibility_Index` is explicitly uncalibrated until the independent benchmark is complete; it is not a probability.
+## Understanding the output
 
-Use `compatibility_vocabularies()` to inspect accepted tissue and platform aliases. `EPIC` is the EPIC v1 alias; provide `EPICv2` or `GPL33022` explicitly for EPIC v2.
+- `scores`: model values and sample identifiers. Check the model's output unit before comparison.
+- `qc`: structural and sample-level coverage, absolute-weight coverage, missing and imputed probe counts, and calculation status.
+- `eaa`: DeltaAge, ResidualEAA and their calculation states. Cell-adjusted IEAA can be requested through `compute_eaa()` with appropriate cell-count inputs; EEAA additionally requires a defined extrinsic-age index.
+- `compatibility`: tissue, age and platform information, coverage and interpretation notes. Its rule-based index is not a calibrated probability of biological validity.
+- `provenance`: model and resource identities and versions.
 
-## Documentation and citation
+Age acceleration based on imputed values carries the same missing-data status as its age prediction. Missing chronological age does not prevent GlobalClock age prediction, but it prevents age acceleration for that sample.
 
-See the full MethylOmni User Guide in the project release. Please cite the MethylOmni paper and the original publication for each clock used.
+## Documentation
 
-## License and model provenance
+- [中文用户指南](docs/MethylOmni_User_Guide_zh-CN.md)
+- [Clock catalog](docs/clock_catalog.csv)
+- R help: `help("GlobalClock", package = "MethylOmni")`
+- R vignette: `vignette("MethylOmni", package = "MethylOmni")`
 
-Core code is MIT-licensed. Model coefficients and third-party resources retain their upstream attribution and license notices in `MethylOmniData/inst/extdata/resource_manifest.csv`. Check redistribution status before making a public release or using a model commercially.
+## Citation and licence
+
+Use `citation("MethylOmni")` and cite the original sources for the selected models. Core code is distributed under the MIT licence. The data package includes resource-specific source and licence information in its resource manifest.

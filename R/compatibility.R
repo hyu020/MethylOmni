@@ -151,6 +151,7 @@
   out[grepl("PRESENT_ONLY", qc_status, fixed = TRUE)] <- "present_probe_only"
   out[grepl("IMPUTED_PASS", qc_status, fixed = TRUE)] <-
     if (identical(missing_policy, "row_mean")) "row_mean" else "imputation_unspecified"
+  out[grepl("TRAINING_MEDIAN", qc_status, fixed = TRUE)] <- "training_median"
   out
 }
 
@@ -169,8 +170,8 @@ compatibility_vocabularies <- function() {
 
 #' Calculate a transparent sample-level Compatibility Index
 #'
-#' The index is a transparent rule-based engineering score. M6 external
-#' validation did not outperform a simple coverage gate, so it must not be
+#' The index summarises probe coverage and model context. External
+#' validation did not outperform probe coverage alone, so it must not be
 #' interpreted as a calibrated probability of biological validity.
 #'
 #' @param clock Clock identifier.
@@ -198,7 +199,7 @@ compatibility_index <- function(clock, tissue = NULL, platform = NULL,
                                 effective_weight_coverage = NA_real_,
                                 qc_status = NA_character_, rescue_method = NA_character_,
                                 n_imputed = NA_integer_, score = NA_real_,
-                                validation_tier = "UNASSIGNED_M2",
+                                validation_tier = "UNASSIGNED",
                                 model_version = NA_character_,
                                 resource_hash = NA_character_,
                                 reorder_context = FALSE) {

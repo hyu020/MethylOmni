@@ -1,3 +1,11 @@
+# MethylOmni 0.4.0
+
+- Added GlobalClock160 and GlobalClock12 with fixed original-beta coefficients and training medians.
+- Added GlobalClock training-median imputation with 80% probe and 90% absolute-weight coverage requirements.
+- Added age-acceleration examples and linked GlobalClock to the existing DeltaAge and ResidualEAA functions.
+- Added model-level unsupported-policy states and explicit scoring context for automatic age-acceleration results.
+- Updated installation instructions, model information and the user guide.
+
 # MethylOmni 0.2.2.9000
 
 - Corrected fixed-denominator EpiTOC scoring and made rescue modes explicit.

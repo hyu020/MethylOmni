@@ -5,13 +5,13 @@
 \title{Compute One or Multiple DNA Methylation Clocks}
 \usage{
 compute_clock(betaM, clock, chronAge = NULL, sexVec = NULL, gestAge = NULL,
-  tissue = NULL, platform = NULL, missing_policy = c("strict", "dwr", "row_mean"),
+  tissue = NULL, platform = NULL, missing_policy = c("strict", "dwr", "row_mean", "training_median"),
   reorder_covariates = FALSE, resource_dir = getOption("MethylOmni.resource_dir"),
   return_eaa = TRUE, ...)
 
 compute_clocks(betaM, clockNames = "all", chronAge = NULL, sexVec = NULL,
   gestAge = NULL, tissue = NULL, platform = NULL,
-  missing_policy = c("strict", "dwr", "row_mean"),
+  missing_policy = c("strict", "dwr", "row_mean", "training_median"),
   reorder_covariates = FALSE, resource_dir = getOption("MethylOmni.resource_dir"),
   return_eaa = TRUE, batch_size = NULL, ...)
 
@@ -27,7 +27,7 @@ epiMarker(betaM, clockNames = "all", chronAge = NULL, sexVec = NULL,
   \item{gestAge}{Numeric gestational-age vector in weeks.}
   \item{tissue}{Observed tissue label of length one or one value per sample.}
   \item{platform}{Observed array platform of length one or one value per sample; EPIC v1 and EPIC v2 are distinct.}
-  \item{missing_policy}{Strict failure, dynamic weight/reference rescue, or row-mean sensitivity mode.}
+  \item{missing_policy}{The missing-probe policy. GlobalClock supports strict complete-probe scoring and training_median. The latter requires at least 80 percent probe coverage and 90 percent absolute-coefficient-weight coverage and uses the model training medians. Other models retain their existing strict, dwr and row_mean policies. Unsupported combinations return an explicit per-model status.}
   \item{reorder_covariates}{Whether named covariates may be reordered to sample columns.}
   \item{resource_dir}{Optional directory containing coefficient CSV files.}
   \item{return_eaa}{Whether eligible age-acceleration outputs are returned.}
@@ -56,3 +56,5 @@ if (requireNamespace("MethylOmniData", quietly = TRUE)) {
   result$qc
 }
 }
+
+\details{GlobalClock160 and GlobalClock12 return ages in years. Supplying chronAge also returns DeltaAge and cohort-fitted ResidualEAA. See \link{GlobalClock} for model descriptions and \link{compute_eaa} for acceleration definitions.}

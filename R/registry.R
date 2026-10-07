@@ -196,8 +196,20 @@
     ),
     stringsAsFactors = FALSE
   )
-  registry <- rbind(base, complex, omni, omni_special, biolearn, miage, fitage, developmental)
-  official_equivalent <- c("AltumAge", "EpiTOC1", "EpiTOC2")
+  globalclock <- data.frame(
+    clock_id = c("GlobalClock160", "GlobalClock12"),
+    display_name = c("GlobalClock 160-CpG age", "GlobalClock 12-CpG age"),
+    target = "chronological_age", tissue = "blood",
+    age_min = c(18.0, 18.09), age_max = c(101.0, 101.0),
+    platform = "450K|EPICv1|EPICv2", transform = "identity", min_coverage = 0.80,
+    hard_coverage_gate = TRUE,
+    resource_file = c("GlobalClock160.csv", "GlobalClock12.csv"),
+    engine = "globalclock", source_implementation = "GlobalClock author implementation; native R",
+    implementation_state = "author_implementation_equivalent",
+    stringsAsFactors = FALSE
+  )
+  registry <- rbind(base, complex, omni, omni_special, biolearn, miage, fitage, developmental, globalclock)
+  official_equivalent <- c("AltumAge", "EpiTOC1", "EpiTOC2", "GlobalClock160", "GlobalClock12")
   internal_formula_equivalent <- c(
     "Horvath2013", "Hannum2013", "PhenoAge2018", "SkinBlood2018",
     "PedBE2019", "Wu2019", "DNAmTL2019", "Zhang_BLUP2019",
@@ -217,6 +229,13 @@
                   "INTERNAL_FORMULA_EQUIVALENT_ONLY",
                   "AUTHORITATIVE_OUTPUT_PENDING"))
   )
+  is_globalclock <- registry$engine == "globalclock"
+  registry$equivalence_state[is_globalclock] <- "AUTHOR_IMPLEMENTATION_EQUIVALENT"
+  registry$model_definition_id <- registry$clock_id
+  registry$model_definition_id[is_globalclock] <- c(
+    "Parent_V7_A4_EA_PUBLIC_RESCUED", "Lite_V7_CORE_MAIN_standardized_K12")
+  registry$model_source_version <- NA_character_
+  registry$model_source_version[is_globalclock] <- "2026-10-06"
   registry
 })
 

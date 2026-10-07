@@ -11,143 +11,111 @@ vignette: >
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
-```
-
-# Input contract
-
-MethylOmni uses the conventional methylation-array layout: `betaM` is a
-numeric CpG-by-sample matrix, row names are unique probe identifiers, column
-names are unique sample identifiers, and finite beta values lie in `[0, 1]`.
-Do not transpose the matrix and do not supply M-values. Age and sex covariates
-have one value per sample. Named covariates may be reordered explicitly with
-`reorder_covariates = TRUE`; otherwise their order must already match the
-matrix columns.
-
-```{r input-example, eval=FALSE}
 library(MethylOmni)
-betaM <- readRDS("beta_matrix.rds")
-chronAge <- setNames(c(42, 57), colnames(betaM)) # years
-sexVec <- setNames(c("Female", "Male"), colnames(betaM))
-audit_input(betaM, platform = "EPICv2")
 ```
 
-# Discover clocks and backends
+# Data preparation
 
-`clock_catalog()` lists the registered models, `clock_info()` describes one
-model, and `backend_status()` reports optional engines. Core clocks are native
-R implementations; unavailable optional Python backends do not block them.
+Supply a numeric beta matrix with unique CpG names in rows and unique sample names in columns. Finite beta values must lie between zero and one. Age vectors are named by sample: chronological age uses years and gestational age uses weeks. Named covariates can be reordered with `reorder_covariates = TRUE`.
 
-```{r discovery, eval=FALSE}
-clock_catalog()
-clock_info("Horvath2013")
-backend_status()
+For illustration, the following example creates synthetic beta values and example ages. These values demonstrate the functions and do not represent study participants.
+
+```{r example-data}
+ids <- c("GlobalClock160", "GlobalClock12")
+probes <- unique(unlist(lapply(ids, function(id) {
+  w <- load_clock_weights(id)
+  w$probe[w$probe != "(Intercept)"]
+})))
+set.seed(4010)
+betaM <- matrix(runif(length(probes) * 8, .1, .9), length(probes),
+  dimnames = list(probes, paste0("S", 1:8)))
+chronAge <- setNames(c(25, 32, 39, 46, 53, 60, 67, 74), colnames(betaM))
 ```
 
-# Compute clocks
+# GlobalClock
 
-`compute_clock()` returns a list for one model. `compute_clocks()` returns a
-`MethylOmniResult` for a selection or the complete catalog. `epiMarker()` is
-an OmniAge-compatible alias and removes clock columns below `minCoverage`.
+GlobalClock160 uses 160 CpGs; GlobalClock12 uses 12 CpGs and its own coefficient set. Five CpGs are shared. Both models use the original beta scale and return age in years.
 
-```{r scores, eval=FALSE}
-one <- compute_clock(
-  betaM, "Horvath2013", chronAge = chronAge,
-  tissue = "whole blood", platform = "EPICv2"
-)
-
-all <- compute_clocks(
-  betaM, clockNames = "all", chronAge = chronAge, sexVec = sexVec,
-  tissue = "whole blood", platform = "EPICv2",
-  missing_policy = "strict", batch_size = 100
-)
-all@scores
-all@qc
-all@compatibility
-
-kept <- epiMarker(betaM, clockNames = "all", minCoverage = 0.85)
+```{r globalclock}
+fit <- compute_clocks(betaM, ids, chronAge = chronAge,
+  tissue = "whole blood", platform = "EPICv2")
+fit@scores
+fit@eaa[, c("sample_id", "clock_id", "DeltaAge", "ResidualEAA")]
 ```
 
-`batch_size` is recommended for large cohorts. It constrains intermediate
-memory without changing sample order; cohort-level residual EAA/GAA is fitted
-after all chunks have been recombined.
+The default `strict` policy requires complete probe values. `training_median` fills missing values using fixed training medians when observed probe coverage is at least 80% and observed absolute coefficient weight is at least 90%.
 
-`coverage_report()` reports required-probe availability before scoring;
-`load_clock_weights()` exposes linear-model coefficients. The default strict
-policy is the primary analysis. DWR and reference imputation are explicitly
-labelled rescue analyses and should not be presented as directly measured.
-
-# Compatibility safety layer
-
-`compatibility_index()` combines per-sample probe coverage with registered
-tissue, platform, and training-age constraints. Every result contains one row
-per sample-clock pair. An `ALERT` should not be interpreted as biologically
-valid merely because a numeric score is finite. The v0.3.0 rule score is
-explicitly uncalibrated and is not a probability.
-
-```{r compatibility, eval=FALSE}
-compatibility_index(
-  "Horvath2013", sample_ids = colnames(betaM),
-  tissue = "placenta", platform = "EPICv2",
-  chronAge = chronAge, coverage = 0.99,
-  sample_coverage = 0.99, effective_weight_coverage = 0.99
-)
-compatibility_vocabularies()
+```{r globalclock-missing}
+w12 <- load_clock_weights("GlobalClock12")
+w12 <- w12[w12$probe != "(Intercept)", ]
+missing_example <- betaM
+missing_example[w12$probe[which.min(abs(w12$coefficient))], 1] <- NA_real_
+rescued <- compute_clocks(missing_example, ids, chronAge = chronAge,
+  tissue = "whole blood", platform = "EPICv2", missing_policy = "training_median")
+rescued@qc[, c("sample_id", "clock_id", "status", "sample_coverage", "n_imputed")]
 ```
 
-# EAA and GAA
+The analysis cohort is not used to estimate replacement beta values. `dwr` and `row_mean` are unavailable for GlobalClock; an unsupported choice is identified in the affected model's status.
 
-`compute_eaa()` accepts named vectors aligned to samples. DeltaAge and
-ResidualEAA need chronological age. IEAA additionally needs a sample-by-cell
-matrix. EEAA requires `extrinsicAge`, because the external age index depends
-on a chosen published cell-weighting definition. Missing prerequisites are
-returned with an explicit status rather than silently approximated.
+# Age acceleration
 
-```{r eaa, eval=FALSE}
-compute_eaa(one$score, chronAge,
-            method = c("DeltaAge", "ResidualEAA"))
+`DeltaAge` is predicted age minus actual age. `ResidualEAA` is the cohort residual from predicted age regressed on chronological age. Its reference depends on the supplied cohort, and it requires at least three complete pairs with varying ages. A single sample can have a DeltaAge but cannot define a cohort residual.
 
-cellCounts <- deconvolve_cells(
-  betaM, reference_id = "adult_blood_epidish"
-)
-compute_eaa(one$score, chronAge, cellCounts = cellCounts$proportions,
-            method = "IEAA")
-
-compute_gaa(clockAge = c(S1 = 38.2, S2 = 39.1),
-            gestAge = c(S1 = 38, S2 = 40))
+```{r acceleration}
+one <- compute_clock(betaM, "GlobalClock160", chronAge = chronAge)
+compute_eaa(one$score, chronAge, method = c("DeltaAge", "ResidualEAA"))[,
+  c("sample_id", "DeltaAge", "ResidualEAA", "ResidualEAA_status")]
 ```
 
-# Cell deconvolution
+IEAA also requires a sample-by-cell-type matrix. For proportions summing to one, omit one cell type as the reference to avoid complete collinearity. EEAA requires a specified extrinsic-age index; a weighted cell-age index is not created automatically.
 
-`deconvolve_cells()` uses bundled adult blood, cord blood, or placenta
-references, or a user-supplied CpG-by-cell-type matrix. Inspect its coverage,
-solver convergence, status, and traffic light before using proportions in EAA
-or downstream models.
-
-# Reference rescue
-
-`reference_impute_beta()` only fills probes required by selected clocks and
-returns clock-level and sample/probe-level audit trails. Retain both with any
-rescued result.
-
-```{r rescue, eval=FALSE}
-reference <- readRDS("validated_probe_reference_means.rds")
-rescued <- reference_impute_beta(
-  betaM, reference, clockNames = "Horvath2013",
-  max_impute_fraction = 0.15,
-  reference_id = "external_reference_v1",
-  reference_sample_ids = reference_sample_ids,
-  reference_frozen_at = "2026-08-21"
-)
-rescued$audit
-rescued$filled_values
+```{r ieaa, eval=FALSE}
+cell_result <- deconvolve_cells(beta_full, reference_id = "adult_blood_epidish")
+cell_counts <- cell_result$proportions[, selected_cell_types, drop = FALSE]
+compute_eaa(one$score, chronAge, cellCounts = cell_counts, method = "IEAA")
 ```
 
-# Function index
+# Model selection and other clocks
 
-The exported interface comprises `audit_input()`, `clock_catalog()`,
-`clock_info()`, `backend_status()`, `load_clock_weights()`,
-`coverage_report()`, `compatibility_index()`, `compatibility_vocabularies()`, `compute_clock()`,
-`compute_clocks()`, `epiMarker()`, `compute_eaa()`, `compute_gaa()`,
-`deconvolve_cells()`, and `reference_impute_beta()`. Use `help(package =
-"MethylOmni")` and each function's help page for the complete argument and
-return-value contract.
+`clock_catalog()` lists available models and their targets, tissues and age ranges. `clock_info()` describes one model; `backend_status()` lists optional software requirements. GlobalClock uses R only. Some other models require `mgcv` or the optional Python GPy backend.
+
+```{r discovery}
+clock_catalog()[clock_catalog()$clock_id %in% ids,
+  c("clock_id", "display_name", "target", "age_min", "age_max", "platform")]
+```
+
+A full methylation matrix can be used for other clocks or the complete catalog:
+
+```{r full-catalog, eval=FALSE}
+all <- compute_clocks(beta_full, "all", chronAge = chronAge, sexVec = sexVec,
+  tissue = "whole blood", platform = "EPICv2", missing_policy = "strict", batch_size = 100)
+```
+
+`compute_clock()` returns a list accessed with `$`. `compute_clocks()` and `epiMarker()` return an S4 object accessed with `@`. With `batch_size`, predictions are calculated in blocks and residual age acceleration is fitted after all blocks have been combined.
+
+# Results and quality information
+
+`scores` contains sample-level predictions. `qc` describes observed probes, missing values, imputation and calculation status. `eaa` includes a calculation state for each acceleration measure and the scoring status used to derive it. `compatibility` describes model tissue, age and platform agreement, while `provenance` records resource identities and versions.
+
+The compatibility index is a rule-based summary, not a calibrated probability of biological validity. `RED` identifies a calculation failure or insufficient required input; `YELLOW` identifies a context mismatch or imputation; `UNVERIFIED` identifies incomplete context or incomplete implementation evidence.
+
+Model outputs use different units: ages in years, gestational ages in weeks, aging rates or model-specific scores. A telomere-length or rate output must not be subtracted from chronological age.
+
+# Gestational age and reference imputation
+
+Gestational-age acceleration uses weeks:
+
+```{r gestational}
+compute_gaa(clockAge = c(S1 = 38.2, S2 = 39.1), gestAge = c(S1 = 38, S2 = 40))
+```
+
+For models using an external beta reference, `reference_impute_beta()` returns the completed matrix and detailed replacement records. GlobalClock normally uses its own training-median option instead.
+
+```{r external-reference, eval=FALSE}
+reference <- readRDS("probe_reference.rds")
+filled <- reference_impute_beta(beta_full, reference, clockNames = "Horvath2013",
+  reference_id = "independent_reference", reference_sample_ids = reference_sample_ids)
+filled$filled_values
+```
+
+The package help pages describe complete arguments and return values. A Chinese user guide and the model catalog are also available in the GitHub repository.

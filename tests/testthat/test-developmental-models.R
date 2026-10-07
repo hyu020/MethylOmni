@@ -2,7 +2,7 @@ test_that("five new developmental and GP-age clocks are registered", {
   ids <- clock_catalog()$clock_id
   expect_true(all(c("Haftorn_stability5_2023", "HUVEC_GA2023",
                     "GPAge10", "GPAge30", "GPAge71") %in% ids))
-  expect_equal(nrow(clock_catalog()), 69L)
+  expect_equal(nrow(clock_catalog()), 71L)
 })
 
 test_that("HUVEC author coefficients compute on the common beta contract", {
