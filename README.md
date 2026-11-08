@@ -95,7 +95,7 @@ Age acceleration based on imputed values carries the same missing-data status as
 
 For cross-platform cohorts with probe dropout, `compute_clock_v2()` and `compute_clocks_v2()` apply Covariance-Anchored Bayesian Ridge Projection (CABRP) conditioned on an independent reference matrix (`reference_beta`) or pre-computed reference moments (`ref_mean`, `ref_cov`), returning both point predictions and sample-specific conditional variances (`score_variance`).
 
-For [EVG](https://github.com/hyu020/EVG), export native scores and complete linear weights, retaining required missing probes as NA columns. The following continues the GlobalClock example above:
+For [EVG](https://github.com/hyu020/EVG), `export_evg_inputs()` exports sample-aligned native scores and complete linear weights, retaining required missing probes as `NA` columns:
 
 ```r
 evg_bundle <- export_evg_inputs(
@@ -106,6 +106,10 @@ evg_bundle <- export_evg_inputs(
   tissue = "whole blood", platform = "EPICv2", missing_policy = "strict"
 )
 ```
+
+### EVG export modes and score spaces
+
+Use `mode = "scores"` for native outputs from linear or nonlinear clocks, `mode = "linear"` for linear clocks only, or `mode = "both"` for native scores together with linear clock weights. When supplied, names on `exposure` and `clusters` or row names on `covariates` are matched directly to `colnames(betaM)`. The exported CSV bundle can be loaded in Python via `evg.read_methylomni_bundle("evg_inputs")`.
 
 ## Documentation
 
@@ -118,19 +122,3 @@ evg_bundle <- export_evg_inputs(
 ## Citation and licence
 
 Use `citation("MethylOmni")` and cite the original sources for the selected models. Core code is distributed under the MIT licence. The data package includes resource-specific source and licence information in its resource manifest.
-
-### EVG export modes and score spaces
-
-Use `mode="scores"` for native outputs from linear or nonlinear clocks, `mode="linear"`
-for linear clocks only, or `mode="both"` for native scores and available linear
-weights. Covariate row names and vector names, when supplied, must match sample
-IDs exactly; unnamed inputs are positional. Encode categorical covariates before
-export. Each export uses a new directory to prevent mixing bundles.
-
-The CSV bundle contains sample metadata, native scores and clock transformations;
-linear bundles also contain B, W, per-sample missingness masks, platform-missing
-probe indicators and intercepts. Load it with `evg.read_methylomni_bundle()` in
-EVG 1.0.1. The probe basis is the union of requested linear-clock probes. Native
-outputs can include inverse links or CABRP reconstruction and need not equal
-`B %*% W + intercept`. All-missing target probes do not have observed exposure
-effects; analyze an observed subspace or specify a reference-based design.
