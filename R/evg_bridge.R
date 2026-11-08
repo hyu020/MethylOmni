@@ -48,8 +48,8 @@ export_evg_inputs <- function(betaM,
   if (!is.null(covariates)) {
     if (nrow(covariates) != n) stop("covariates must have one row per sample.", call. = FALSE)
     ids <- rownames(covariates)
-    default_rows <- is.data.frame(covariates) && identical(ids, as.character(seq_len(n)))
-    if (!is.null(ids) && (!default_rows || setequal(ids, sample_ids))) {
+    default_rows <- is.data.frame(covariates) && base::.row_names_info(covariates, type = 1L) < 0L
+    if (!is.null(ids) && !default_rows) {
       if (anyNA(ids) || anyDuplicated(ids) || !setequal(ids, sample_ids))
         stop("covariate row names must match the unique sample IDs.", call. = FALSE)
       covariates <- covariates[match(sample_ids, ids), , drop = FALSE]

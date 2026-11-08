@@ -49,6 +49,18 @@ test_that("missing required probes and original weights survive CSV export", {
                                  out_dir = destination), "already contains")
 })
 
+test_that("automatic data-frame row numbers remain positional for numeric sample IDs", {
+  f <- .evg_contract_fixture()
+  on.exit(unlink(f$path, recursive = TRUE), add = TRUE)
+  colnames(f$beta) <- as.character(c(2, 1, 3:10))
+  cov <- data.frame(age = seq_len(10))
+  positional <- export_evg_inputs(f$beta, "Hannum2013", covariates = cov, resource_dir = f$path)
+  expect_equal(unname(positional$covariates[, 1]), seq_len(10))
+  rownames(cov) <- as.character(seq_len(10))
+  named <- export_evg_inputs(f$beta, "Hannum2013", covariates = cov, resource_dir = f$path)
+  expect_equal(unname(named$covariates[, 1]), c(2L, 1L, 3:10))
+})
+
 test_that("scores-only export supports nonlinear clocks without weight substitution", {
   f <- .evg_contract_fixture()
   on.exit(unlink(f$path, recursive = TRUE), add = TRUE)
