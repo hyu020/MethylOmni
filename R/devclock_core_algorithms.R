@@ -1,8 +1,8 @@
-# DEVCLOCK 2.0.1 core algorithms integrated into MethylOmni.
+# DEVCLOCK 2.0.2 core algorithms integrated into MethylOmni.
 # Conditional Gaussian score variance returned by cabrp_clock_score() reflects
 # missing-probe conditional uncertainty under the supplied reference parameters.
 
-devclock_version <- "2.0.1"
+devclock_version <- "2.0.2"
 
 horvath_link <- function(age, adult_age = 20) {
   out <- rep(NA_real_, length(age))

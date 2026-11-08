@@ -404,7 +404,7 @@ compute_clocks <- function(betaM, clockNames = "all", chronAge = NULL,
   eaa <- .bind_eaa_rows(lapply(results, `[[`, "eaa"))
   methods::new("MethylOmniResult", scores = scores, qc = qc,
                compatibility = comp, eaa = eaa, provenance = prov,
-               status = "completed_with_explicit_qc", call = call)
+               status = "completed", call = call)
 }
 
 #' OmniAge-compatible all-clock alias

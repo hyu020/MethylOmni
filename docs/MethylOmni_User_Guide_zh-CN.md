@@ -14,7 +14,7 @@ MethylOmni 用于从 DNA 甲基化 beta 矩阵计算甲基化时钟及年龄加�
 ```r
 install.packages("remotes")
 remotes::install_github("hyu020/MethylOmniData", ref = "v0.4.0")
-remotes::install_github("hyu020/MethylOmni", ref = "v0.4.0")
+remotes::install_github("hyu020/MethylOmni", ref = "v0.4.1")
 library(MethylOmni)
 ```
 
@@ -419,3 +419,11 @@ citation("MethylOmni")
 ```
 
 使用结果时，应注明包版本，并引用所用模型的原始来源。MethylOmni代码使用MIT许可证；MethylOmniData及各资源的来源和许可信息见其资源清单。
+
+## EVG 导出接口（0.4.1）
+
+具名暴露、家系向量和带样本行名的协变量按 beta 矩阵样本 ID 对齐；无名输入按位置匹配。
+mode="scores" 支持线性及非线性时钟的实际得分，mode="linear" 仅接受线性时钟，
+mode="both" 同时导出实际得分和可用的线性权重。缺失的必需探针保留为 NA 列，
+并保留原权重、缺失掩码、截距和输出转换说明。实际时钟输出不一定等于 B %*% W 加截距。
+请使用新的输出目录；Python 端可用 EVG 1.0.1 的 read_methylomni_bundle() 读取并核对 ID。

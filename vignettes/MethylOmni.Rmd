@@ -131,18 +131,26 @@ fit_v2 <- compute_clocks_v2(
 head(fit_v2$scores)
 ```
 
-For downstream Exposure-Visibility Geometry (`evg`) subspace analysis, `export_evg_inputs()` prepares aligned sample-by-probe methylation matrices (`B`), probe-by-clock weight matrices (`W`), and sample-by-clock score matrices (`scores`):
+The package help pages describe complete arguments and return values. A Chinese user guide and the model catalog are also available in the GitHub repository.
 
-```{r evg-export, eval=FALSE}
-evg_bundle <- export_evg_inputs(
-  beta_target,
-  clockNames = c("Horvath2013", "Hannum2013", "PedBE2019"),
-  exposure = exposure_vec,
-  covariates = covar_df,
-  clusters = family_ids,
-  reference_beta = beta_reference,
-  out_dir = "evg_export"
-)
+# Exporting to EVG
+
+In MethylOmni 0.4.1, named exposure/family vectors and named covariate rows
+are matched to beta-matrix sample IDs. Unnamed inputs remain positional.
+Use `mode="scores"` for native outputs, including nonlinear clocks, or
+`mode="both"` to also export complete linear weights and missingness masks.
+Choose a new output directory for each bundle.
+
+```{r evg-export}
+export_dir <- tempfile("evg_bundle_")
+exported <- export_evg_inputs(betaM, clockNames=ids,
+  exposure=chronAge, out_dir=export_dir, mode="both",
+  tissue="whole blood", platform="EPICv2", missing_policy="strict")
+stopifnot(identical(exported$sample_ids, colnames(betaM)))
+dim(exported$scores)
 ```
 
-The package help pages describe complete arguments and return values. A Chinese user guide and the model catalog are also available in the GitHub repository.
+The exported probe basis is the union of the requested linear clock probes.
+Required absent probes remain NA; native scores may use imputation or output
+links and need not equal B times W plus the intercept. EVG 1.0.1 reads the CSV
+bundle with `read_methylomni_bundle()` and verifies the identifiers and masks.

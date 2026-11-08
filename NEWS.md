@@ -1,3 +1,11 @@
+# MethylOmni 0.4.1
+
+- Match named exposure, covariates and family IDs to sample identifiers during EVG export.
+- Retain all required linear-clock probes, original weights, missingness masks, intercepts and scoring-space metadata.
+- Add scores-only export for nonlinear clocks and protect against mixed exports in an existing directory.
+- Document the distinction between native clock outputs and linear predictors, with a Python bundle reader in EVG 1.0.1.
+- Clarify calculation status and update version-specific installation examples.
+
 # MethylOmni 0.4.0.9000
 
 - Added reference-conditioned Covariance-Anchored Bayesian Ridge Projection scoring (`compute_clock_v2()`, `compute_clocks_v2()`, `cabrp_clock_score()`) with sample-specific conditional variance propagation.
@@ -25,17 +33,17 @@
 - Assigned explicit scientific validation tiers to all 69 registered clocks.
   Tier A requires independent authoritative-output equivalence, Tier C marks a
   versioned computable implementation awaiting such equivalence, and Tier D
-  marks an optional backend not executed in the frozen validation environment.
+  marks an optional backend not exercised in the reported tests.
   These tiers describe implementation evidence, not biological fitness.
-- Corrected the evidence-state presentation: 16 linear clocks have completed
+- Clarified validation coverage: 16 linear clocks have completed
   internal direct-formula equivalence tests, while 47 computable clocks remain
-  explicitly pending authoritative-output equivalence.
+  explicitly awaiting comparison with original-author outputs.
 - Compatibility output is now one row per sample and clock, with controlled
   tissue/platform vocabularies, explicit EPIC v1/v2 distinction, per-sample age
   range checks, coverage/EWC, QC, rescue, provenance and warning codes.
 - The current Compatibility Index is explicitly labelled rule-based and
-  uncalibrated until the independent M6 benchmark is complete.
-- Reference imputation records a frozen-reference identity and rejects any
+  uncalibrated; independent validation against biological suitability outcomes remains pending.
+- Reference imputation records a reference dataset identity and rejects any
   declared reference/target sample-ID overlap.
 - EAA and GAA outputs now include sample-level computability states; IEAA and
   EEAA are never implied when their required cell-count or extrinsic-age inputs

@@ -2,7 +2,9 @@ name: R-CMD-check
 
 on:
   push:
+    branches: [main]
   pull_request:
+    branches: [main]
 
 permissions:
   contents: read
@@ -23,11 +25,22 @@ jobs:
           r-version: ${{ matrix.config.r }}
           use-public-rspm: true
       - uses: r-lib/actions/setup-pandoc@v2
+      - name: Check out reference resources
+        uses: actions/checkout@v4
+        with:
+          repository: hyu020/MethylOmniData
+          ref: v0.4.0
+          path: .github/resource-data
+          ssh-key: ${{ secrets.METHYLOMNI_DATA_READ_KEY }}
+          persist-credentials: false
+      - name: Install reference resources
+        run: install.packages('.github/resource-data', repos = NULL, type = 'source')
+        shell: Rscript {0}
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           extra-packages: |
             any::rcmdcheck
-            github::hyu020/MethylOmniData
+            local::.github/resource-data
           needs: check
       - uses: r-lib/actions/check-r-package@v2
         with:

@@ -1,7 +1,7 @@
 Package: MethylOmni
 Type: Package
 Title: Unified and Context-Aware DNA Methylation Clock Computation
-Version: 0.4.0.9000
+Version: 0.4.1
 Authors@R: person("Huichuan", "Yu", role = c("aut", "cre"),
     email = "yuhch5@mail.sysu.edu.cn",
     comment = c(ORCID = "0000-0001-8357-1615",
@@ -18,7 +18,7 @@ Encoding: UTF-8
 Depends: R (>= 4.2.0)
 Imports: methods, stats, utils
 Suggests: testthat (>= 3.0.0), MethylOmniData (>= 0.4.0), mgcv, reticulate,
-    knitr, rmarkdown, BiocStyle
+    knitr, rmarkdown
 VignetteBuilder: knitr
 biocViews: Software, DNAMethylation, Epigenetics, MethylationArray,
     Regression, BiomedicalInformatics

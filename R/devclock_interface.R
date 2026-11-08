@@ -104,7 +104,7 @@ compute_clocks_v2 <- function(betaM, clockNames = "all", reference_beta = NULL, 
     scores = scores,
     results = results,
     failures = if (length(failures)) do.call(rbind, failures) else data.frame(),
-    status = "completed_with_explicit_local_evidence",
+    status = if (length(failures)) "completed_with_failures" else "completed",
     devclock_version = devclock_version
   )
 }
