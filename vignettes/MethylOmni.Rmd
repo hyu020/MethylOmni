@@ -118,4 +118,31 @@ filled <- reference_impute_beta(beta_full, reference, clockNames = "Horvath2013"
 filled$filled_values
 ```
 
+# Reference-conditioned CABRP scoring and EVG integration
+
+When linear clocks experience missing probes across array platforms or sample-level quality filtering, `compute_clock_v2()` and `compute_clocks_v2()` compute Covariance-Anchored Bayesian Ridge Projection (CABRP) scores conditioned on an independent reference panel (`reference_beta` or `ref_mean` and `ref_cov`), propagating sample-specific missing-probe variance (`score_variance`) through linear or Horvath inverse-link transformations:
+
+```{r cabrp-v2, eval=FALSE}
+fit_v2 <- compute_clocks_v2(
+  beta_target,
+  clockNames = c("Horvath2013", "Hannum2013", "PedBE2019"),
+  reference_beta = beta_reference
+)
+head(fit_v2$scores)
+```
+
+For downstream Exposure-Visibility Geometry (`evg`) subspace analysis, `export_evg_inputs()` prepares aligned sample-by-probe methylation matrices (`B`), probe-by-clock weight matrices (`W`), and sample-by-clock score matrices (`scores`):
+
+```{r evg-export, eval=FALSE}
+evg_bundle <- export_evg_inputs(
+  beta_target,
+  clockNames = c("Horvath2013", "Hannum2013", "PedBE2019"),
+  exposure = exposure_vec,
+  covariates = covar_df,
+  clusters = family_ids,
+  reference_beta = beta_reference,
+  out_dir = "evg_export"
+)
+```
+
 The package help pages describe complete arguments and return values. A Chinese user guide and the model catalog are also available in the GitHub repository.

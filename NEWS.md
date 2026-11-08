@@ -1,3 +1,9 @@
+# MethylOmni 0.4.0.9000
+
+- Added reference-conditioned Covariance-Anchored Bayesian Ridge Projection scoring (`compute_clock_v2()`, `compute_clocks_v2()`, `cabrp_clock_score()`) with sample-specific conditional variance propagation.
+- Added `export_evg_inputs()` to export synchronized methylation (`B`), clock weight (`W`), and clock score matrices for Exposure-Visibility Geometry (`EVG`) analysis.
+- Updated package vignette and documentation for integration with `DEVCLOCK` and `EVG`.
+
 # MethylOmni 0.4.0
 
 - Added GlobalClock160 and GlobalClock12 with fixed original-beta coefficients and training medians.

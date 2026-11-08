@@ -1,6 +1,6 @@
 # MethylOmni
 
-MethylOmni is an R package for calculating DNA methylation clocks and age acceleration from CpG-by-sample beta matrices. Version 0.4.0 includes 71 models, including **GlobalClock160** and **GlobalClock12**. Results include predicted values, probe coverage, missing-data methods, model information and age-acceleration measures.
+MethylOmni is an R package for calculating DNA methylation clocks and age acceleration from CpG-by-sample beta matrices. Version 0.4.0.9000 includes 71 models, including **GlobalClock160** and **GlobalClock12**, alongside reference-conditioned Covariance-Anchored Bayesian Ridge Projection (`compute_clock_v2()`, `compute_clocks_v2()`) and direct input export (`export_evg_inputs()`) for the companion [DEVCLOCK](https://github.com/hyu020/DEVCLOCK) and [EVG](https://github.com/hyu020/EVG) packages. Results include predicted values, sample-specific missing-probe variance, probe coverage, missing-data methods, model information and age-acceleration measures.
 
 Model coefficients and reference data are supplied by the companion [MethylOmniData](https://github.com/hyu020/MethylOmniData) package.
 
@@ -91,10 +91,27 @@ The Haftorn five-CpG model optionally uses `mgcv`. GP-age models optionally use 
 
 Age acceleration based on imputed values carries the same missing-data status as its age prediction. Missing chronological age does not prevent GlobalClock age prediction, but it prevents age acceleration for that sample.
 
+## Reference-conditioned CABRP scoring and EVG subspace integration
+
+For cross-platform cohorts with probe dropout, `compute_clock_v2()` and `compute_clocks_v2()` apply Covariance-Anchored Bayesian Ridge Projection (CABRP) conditioned on an independent reference matrix (`reference_beta`) or pre-computed reference moments (`ref_mean`, `ref_cov`), returning both point predictions and sample-specific conditional variances (`score_variance`).
+
+To evaluate cross-fitted quadratic exposure energy and clock subspace visibility in [EVG](https://github.com/hyu020/EVG), `export_evg_inputs()` exports synchronized sample-by-probe methylation matrices (`B`), probe-by-clock weight matrices (`W`), and sample-by-clock score matrices (`scores`):
+
+```r
+evg_bundle <- export_evg_inputs(
+  betaM,
+  clockNames = c("Horvath2013", "Hannum2013", "PedBE2019"),
+  exposure = chronAge,
+  reference_beta = ref_betaM,
+  out_dir = "evg_inputs"
+)
+```
+
 ## Documentation
 
 - [中文用户指南](docs/MethylOmni_User_Guide_zh-CN.md)
 - [Clock catalog](docs/clock_catalog.csv)
+- Companion packages: [DEVCLOCK](https://github.com/hyu020/DEVCLOCK) | [EVG](https://github.com/hyu020/EVG) | [MethylOmniData](https://github.com/hyu020/MethylOmniData)
 - R help: `help("GlobalClock", package = "MethylOmni")`
 - R vignette: `vignette("MethylOmni", package = "MethylOmni")`
 
